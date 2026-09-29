@@ -6,3 +6,6 @@
 - [Digital Logic Optimization]()
 - [Digital Logic Control]()
 - [Object Detection/Classification]()
+
+## Diagram
+![NIHAO Top Level Diagram](/docs/requirements/nihao_top_level.png "NIHAO Top Level Diagram")
