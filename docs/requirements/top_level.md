@@ -21,3 +21,7 @@
 - The clock shall have a maximum duty cycle of 50%
 - The clk input must accept a minimum frequency of x MHz
 - The clk input must not exceed a frequency of x MHz
+
+## Display Output requirements
+- The display output must conform to x specification
+- The display output resolution must be j x k 
