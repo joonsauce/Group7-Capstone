@@ -25,3 +25,7 @@
 ## Display Output requirements
 - The display output must conform to x specification
 - The display output resolution must be j x k 
+
+## Resource requirements
+- The ASIC design must use less than x LUTs
+- The ASIC design must use less than x flops
