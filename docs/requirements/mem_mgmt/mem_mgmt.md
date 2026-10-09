@@ -6,12 +6,17 @@
 - PCU: Parallel Compute Unit
 
 ## Cache
+- There shall be 1 cache storage unit for each MAC array column.
+- There shall be 1 cache controller unit for each cache storage unit.
+- Each cache storage unit shall store x model weights.
+- Each cache storage unit shall store x intermediate values from the MAC array.
+- The cache controller unit shall enable writing to the output buffer from the cache.
 - When the reset is asserted, all internal flops must reset to 0.
-- The cache must store x intermediate values for x compute units
-- When the cache write enable is asserted, the data must be written to the cache in 2 clock cycle.
-- When the cache read enable is asserted, the data must be available in 2 clock cycles.
-- When the cache read enable is asserted, the contents from the address location must driven 0.
+- When the reset is asserted, all outputs must read 0.
+- When the cache write enable is asserted, the data must be written to the cache in x clock cycles.
+- When the cache read enable is asserted, the data must be available in 1 clock cycle.
 
+[Cache Controller Requirements](/docs/requirements/mem_mgmt/cache_ctrl.md)\
 [Detailed Requirements](/docs/requirements/mem_mgmt/cache.md)
 
 ## Read-only Memory Access Arbitration
