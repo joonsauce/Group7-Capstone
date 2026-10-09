@@ -17,8 +17,8 @@
 
 ## Reset Behavior
 - The rst shall be asynchronous from the clk.
-- When rst asserts, ack shall read 0 at the next clock cycle.
-- When rst asserts, data shall read 0 at the next clock cycle.
-- When rst asserts, mem_addr_out shall read 0 at the next clock cycle.
-- When rst asserts, mem_rd_en shall read 0 at the next clock cycle.
-- When rst asserts, mem_wr_en shall read 0 at the next clock cycle.
+- When rst asserts, ack shall read 0.
+- When rst asserts, data shall read 0.
+- When rst asserts, mem_addr_out shall read 0.
+- When rst asserts, mem_rd_en shall read 0.
+- When rst asserts, mem_wr_en shall read 0.
