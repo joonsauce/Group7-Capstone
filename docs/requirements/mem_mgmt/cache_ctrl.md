@@ -11,7 +11,7 @@
 
 ## Output Pins
 - mem_req: request access to RAM. Connects to RAM controller.
-- mem_addr: access request to RAM. Connects to RAM controller.
+- mem_addr\[M:0]: RAM address, M bits wide. Connects to RAM controller.
 - wr_en: enable write mode of the cache. Connects to the cache unit.
 - data_out\[W:0]: output data from cache, W bits wide. Connects to output buffer.
 
@@ -19,3 +19,5 @@
 - The rst shall be asynchronous from the clk.
 - When rst asserts, data_out shall be 0.
 - When rst asserts, wr_en shall be 0.
+- When rst asserts, mem_req shall be 0.
+- When rst asserts, mem_addr shall be 0.
