@@ -25,3 +25,11 @@
 ## Mission-mode Behaviors
 - All internal modules shall operate on the rising edge of the clock.
 - When x pin is asserted, the pre-classification data shall be sent to display_out.
+
+## Display Output requirements
+- The display output must conform to x specification
+- The display output resolution must be j x k 
+
+## Resource requirements
+- The ASIC design must use less than x LUTs
+- The ASIC design must use less than x flops
