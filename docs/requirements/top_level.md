@@ -21,3 +21,7 @@
 - The clock shall have a maximum duty cycle of 50%
 - The clk input must accept a minimum frequency of x MHz
 - The clk input must not exceed a frequency of x MHz
+
+## Mission-mode Behaviors
+- All internal modules shall operate on the rising edge of the clock.
+- When x pin is asserted, the pre-classification data shall be sent to display_out.
