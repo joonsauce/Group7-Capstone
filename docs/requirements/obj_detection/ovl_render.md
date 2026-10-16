@@ -1,0 +1,39 @@
+# Overlay Renderer Requirements
+
+## Input Pins
+- clk_inf: inference clock, used for writing results. Comes from clock source.
+- clk_pix: pixel clock of the video output (maximum x Hz frequency). Comes from clock source.
+- rst: active-high reset. Comes from control FSM.
+- res_wr: result write enable. Comes from NMS unit.
+- res_idx\[N:0]: result entry index, N bits wide. Comes from NMS unit.
+- res_data\[R:0]: result entry (box, score and class), R bits wide. Comes from NMS unit.
+- res_commit: all results for this tensor have been written. Comes from NMS unit.
+- vid_in_rgb\[23:0]: input pixel, 24 bits wide. Comes from video input.
+- vid_in_hs: input horizontal sync. Comes from video input.
+- vid_in_vs: input vertical sync. Comes from video input.
+- vid_in_de: input data enable, HI during visible pixels. Comes from video input.
+
+## Output Pins
+- res_free: ready for new results. Connects to NMS unit.
+- vid_out_rgb\[23:0]: output pixel, 24 bits wide. Connects to video output.
+- vid_out_hs: output horizontal sync. Connects to video output.
+- vid_out_vs: output vertical sync. Connects to video output.
+- vid_out_de: output data enable. Connects to video output.
+
+## Reset Behavior
+- The rst shall be asynchronous from both clocks.
+- When rst asserts, res_free shall be 1.
+- When rst asserts, vid_out_rgb shall be 0.
+- When rst asserts, vid_out_hs, vid_out_vs and vid_out_de shall be 0.
+- When rst asserts, all stored results shall be cleared, so no boxes are drawn.
+
+## Details
+- The overlay renderer shall store two sets of results: one being drawn and one being written.
+- New results shall only be shown starting at the next frame, so a frame never mixes old and new results.
+- The overlay renderer shall draw a box outline around each detection, in a colour based on its class.
+- The overlay renderer shall draw a label above each box showing the class name and confidence score.
+- Class names and character shapes shall be stored in ROMs in block RAM.
+- The overlay renderer shall draw directly on the incoming video, with no frame buffer.
+- The overlay renderer shall use the incoming sync signals for timing, so it works with any video resolution.
+- All video signals shall be delayed by a fixed x clk_pix cycles.
+- Pixels outside the visible area (vid_in_de = 0) shall pass through unchanged.
