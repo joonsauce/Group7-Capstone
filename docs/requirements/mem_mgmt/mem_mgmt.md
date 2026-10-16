@@ -1,7 +1,7 @@
 # Memory Management Module High-level Requirements
 
 ## Key Terms
-- RAM: Random Access Memory
+- DRAM: Dynamic Random Access Memory
 - FIFO: First-in-first-out
 - PCU: Parallel Compute Unit
 
@@ -19,17 +19,17 @@
 [Cache Controller Requirements](/docs/requirements/mem_mgmt/cache_ctrl.md)\
 [Cache Unit Requirements](/docs/requirements/mem_mgmt/cache_unit.md)
 
-## Read-only Memory Access Arbitration
+## DRAM Access Arbitration
 - When the reset is asserted, all flops must reset to 0.
 - When the reset is asserted, the write enable must be set to 0.
 - When the reset is asserted, the read enable must be set to 0.
-- The wait time for the RAM must have an upper bound.
+- The wait time for DRAM access must have an upper bound.
 - The module must return data from the memory within x clock cycles
 - The module must accept requests from all PCUs as an input
 - The module must return acknowledges to all PCUs as an output
 - The module must take a clock as an input
 - The module must include a reset as an input
-- The module must include an ack line from the RAM as an input
+- The module must include an ack line from the DRAM as an input
 - The module must use round robin arbitration algorithms
 
 [Detailed Requirements](/docs/requirements/mem_mgmt/mem_arbt.md)
