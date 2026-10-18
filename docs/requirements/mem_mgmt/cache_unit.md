@@ -1,23 +1,26 @@
 # Cache Requirements
 
 ## Input Pins
-- clk: cache access clk (maximum x Hz frequency)
-- rst: rising-edge triggered reset
-- req: request from compute unit
-- data_in\[W:0]: input data to write to cache, W bits wide
-- wr_en: enable write mode of the cache
-- rd_en: enable read mode of the cache
-- addr\[C:0]: cache access index, C bits wide
+- clk: cache access clk (maximum x Hz frequency). Comes from clock source.
+- rst: rising-edge triggered reset. Comes from control FSM.
+- data_in\[W:0]: input data to write to cache, W bits wide. 
+- wr_en: enable write mode of the cache. Comes from cache controller.
+- rd_en: enable read mode of the cache. Comes from cache controller.
+- addr\[C:0]: cache access index, C bits wide. Comes from cache controller.
 
 ## Output Pins
-- ack: acknowledge to compute unit (rst = 0)
-- data_out\[W:0]: output data from cache, W bits wide (rst = 0)
+- data_out\[W:0]: output data from cache, W bits wide. Connects to cache controller.
 
 ## Reset Behavior
 - The rst shall be asynchronous from the clk.
-- When rst asserts, ack shall be 0.
 - When rst asserts, data_out shall be 0.
+- When rst asserts, all internal flops shall be 0.
 
-## Details
-- The next write address shall be incremented once a write is complete. 
-- When wr_en and rd_en is HI at the same clk edge, the rd_en shall take precedence.
+## Read Behavior
+- When rd_en is asserted, the requested data shall be read from the requested address in 1 clock cycle.
+
+## Write Behavior
+- When wr_en is asserted, the requested data shall be written to the requested address in 2 clock cycles.
+
+## Mission-mode Behavior
+- When wr_en and rd_en is asserted at the same clk edge, the cache shall operate in read mode.
