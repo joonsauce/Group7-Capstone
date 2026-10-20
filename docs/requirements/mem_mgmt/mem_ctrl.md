@@ -26,9 +26,11 @@
 - When rst asserts, ack shall read 0.
 - When rst asserts, data shall read 0.
 - When rst asserts, mem_addr_out shall read 0.
+- When rst asserts, mem_data_out shall read 0.
 - When rst asserts, mem_rd_en shall read 0.
 - When rst asserts, mem_wr_en shall read 0.
 - When rst asserts, arbt_prev shall be 0. 
+- When rst asserts, mem_addr_int shall be 0.
 
 ## Startup
 - Model weights can only be loaded onto the RAM in the control FSM's STARTUP state.
