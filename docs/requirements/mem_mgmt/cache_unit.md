@@ -3,13 +3,13 @@
 ## Input Pins
 - clk: cache access clk (maximum x Hz frequency). Comes from clock source.
 - rst: rising-edge triggered reset. Comes from control FSM.
-- data_in\[W:0]: input data to write to cache, W bits wide. 
+- data_in\[W-1:0]: input data to write to cache, W bits wide. 
 - wr_en: enable write mode of the cache. Comes from cache controller.
 - rd_en: enable read mode of the cache. Comes from cache controller.
-- addr\[C:0]: cache access index, C bits wide. Comes from cache controller.
+- addr\[C-1:0]: cache access index, C bits wide. Comes from cache controller.
 
 ## Output Pins
-- data_out\[W:0]: output data from cache, W bits wide. Connects to cache controller.
+- data_out\[W-1:0]: output data from cache, W bits wide. Connects to cache controller.
 
 ## Reset Behavior
 - The rst shall be asynchronous from the clk.
