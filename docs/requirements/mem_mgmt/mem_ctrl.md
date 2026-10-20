@@ -3,18 +3,18 @@
 ## Input Pins
 - clk: memory access clk (maximum x Hz frequency)
 - rst: rising-edge triggered reset
-- req\[N:0]: requests from N cache controllers
-- mem_addr_in\[N:0][W:0]: RAM address request from N compute units, W bits wide
+- req\[N-1:0]: requests from N cache controllers
+- mem_addr_in\[N-1:0]\[W-1:0]: RAM address request from N compute units, W bits wide
 - mem_data_in\[M-1:0]\[W-1:0]: RAM data from M access ports
-- rd_en\[N:0]: read enables from N compute units
+- rd_en\[N-1:0]: read enables from N compute units
 - wr_en: write enables from the input interface
 
 ## Output Pins
-- ack \[N:0]: acknowledges to N cache controllers (rst = 0)
-- data\[N:0]\[W:0]: data connected to N cache controllers, W bits wide (rst = 0)
-- mem_addr_out\[M:0][W:0]: RAM address for M access ports, W bits wide (rst = 0)
-- mem_rd_en\[M:0]: RAM read control for M access ports (rst = 0)
-- mem_wr_en\[M:0]: RAM write control for M access ports (rst = 0)
+- ack \[N-1:0]: acknowledges to N cache controllers (rst = 0)
+- data\[N-1:0]\[W-1:0]: data connected to N cache controllers, W bits wide (rst = 0)
+- mem_addr_out\[M-1:0][W-1:0]: RAM address for M access ports, W bits wide (rst = 0)
+- mem_rd_en\[M-1:0]: RAM read control for M access ports (rst = 0)
+- mem_wr_en\[M-1:0]: RAM write control for M access ports (rst = 0)
 
 ## Internal Registers
 - prev \[ceil(log2(N))-1:0]: pointer for previously granted cache unit index
@@ -26,7 +26,7 @@
 - When rst asserts, mem_addr_out shall read 0.
 - When rst asserts, mem_rd_en shall read 0.
 - When rst asserts, mem_wr_en shall read 0.
-- When rst asserts, rr_cnt shall be 0. 
+- When rst asserts, prev shall be 0. 
 
 ## Round-Robin Algorithm
 - The module shall have a parameter N indicating the number of units that can access the RAM.
