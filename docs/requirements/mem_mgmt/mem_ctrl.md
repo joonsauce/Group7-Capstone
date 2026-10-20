@@ -30,8 +30,11 @@
 
 ## Round-Robin Algorithm
 - The module shall have a parameter N indicating the number of units that can access the RAM.
-- The prev register shall keep track of the previous granted index.
+- The prev register shall keep track of the previous granted unit's index.
 - At each posedge of clk, the first req index after prev shall be given read access to the RAM.
+- At any given posedge of clk, only one ack shall assert.
+- When ack asserts, prev shall be set to the index of the unit with the grant.
+- When req\[i] is 0, data\[i] shall be 0 for all i in range \[0, N-1].
 - When the RAM data is ready, the associated ack shall be asserted for 1 clock cycle. 
 - When the ack asserts, the associated data shall be the RAM data that was read. 
 
