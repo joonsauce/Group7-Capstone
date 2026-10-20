@@ -1,22 +1,21 @@
 # RAM Access Arbiter Requirements
 
 ## Input Pins
-- clk: memory access clk (maximum x Hz frequency)
-- rst: rising-edge triggered reset
-- req\[N-1:0]: requests from N cache controllers
-- mem_addr_in\[N-1:0]\[A-1:0]: RAM address request from N compute units, A bits wide
-- mem_wr_data\[W-1:0]: model weights to be written to the RAM, W bits wide
-- mem_data_in\[M-1:0]\[W-1:0]: RAM data from M access ports
-- rd_en\[N-1:0]: read enables from N compute units
+- clk: memory access clk (maximum x Hz frequency). Comes from clock source.
+- rst: rising-edge triggered reset. Comes from control FSM.
+- req\[N-1:0]: request for RAM read access. Comes from N cache controllers.
+- mem_addr_in\[N-1:0]\[A-1:0]: requested RAM address, A bits wide. Comes from N cache controlleres. 
+- mem_wr_data\[W-1:0]: model weights to be written to the RAM, W bits wide. Comes from input interface.
+- mem_data_in\[M-1:0]\[W-1:0]: RAM data, W bits wide. Comes from M RAM access ports.
 - wr_en: request to write to RAM. Comes from control FSM.
 
 ## Output Pins
-- ack \[N-1:0]: acknowledges to N cache controllers (rst = 0)
-- data\[N-1:0]\[W-1:0]: data connected to N cache controllers, W bits wide (rst = 0)
-- mem_addr_out\[M-1:0][A-1:0]: RAM address for M access ports, A bits wide (rst = 0)
-- mem_data_out\[M-1:0][W-1:0]: RAM data to M access ports, W bits wide (rst = 0)
-- mem_rd_en\[M-1:0]: RAM read control for M access ports (rst = 0)
-- mem_wr_en\[M-1:0]: RAM write control for M access ports (rst = 0)
+- ack \[N-1:0]: indicate RAM data ready. Connects to N cache controllers.
+- data\[N-1:0]\[W-1:0]: RAM data, W bits wide. Connects to N cache controllers. 
+- mem_addr_out\[M-1:0][A-1:0]: RAM access address, A bits wide. Connects to M RAM access ports.
+- mem_data_out\[M-1:0][W-1:0]: data to write to RAM, W bits wide. Connects to M RAM access ports.
+- mem_rd_en\[M-1:0]: RAM read enable control. Connects to M RAM access ports.
+- mem_wr_en\[M-1:0]: RAM write enable control. Connects to M RAM access ports. 
 
 ## Internal Registers
 - arbt_prev \[ceil(log2(N))-1:0]: pointer for previously granted cache unit index
