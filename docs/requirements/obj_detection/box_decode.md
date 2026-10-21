@@ -1,7 +1,7 @@
 # Box Decoder Requirements
 
 ## Input Pins
-- clk: inference clock (maximum x Hz frequency). Comes from clock source.
+- clk: inference clock (maximum 100 MHz). Comes from clock source.
 - rst: active-high reset. Comes from control FSM.
 - conf_thr\[7:0]: confidence threshold, 8 bits wide. Comes from control FSM.
 - tns_req: tensor value is valid. Comes from inference output buffer.
@@ -12,9 +12,9 @@
 ## Output Pins
 - tns_ack: tensor value accepted. Connects to inference output buffer.
 - cand_req: candidate is valid. Connects to NMS unit.
-- cand_box\[B:0]: candidate box corners, B bits wide. Connects to NMS unit.
+- cand_box\[41:0]: candidate box corners {x_min, y_min, x_max, y_max}, 42 bits wide (11 + 10 + 11 + 10). Connects to NMS unit.
 - cand_score\[7:0]: candidate confidence score, 8 bits wide. Connects to NMS unit.
-- cand_cls\[K:0]: candidate class index, K bits wide. Connects to NMS unit.
+- cand_cls\[6:0]: candidate class index, 7 bits wide (up to 128 classes). Connects to NMS unit.
 - cand_end: HI after the last candidate of a tensor. Connects to NMS unit.
 
 ## Reset Behavior

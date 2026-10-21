@@ -1,21 +1,174 @@
 # Object Detection Module Design Rationale
 
-This page explains where the suggested values for the object detection requirements come from.
+This page explains where the suggested values and resource limits for the object detection requirements come from.
+
+## Assumed Sizes
+
+All calculations on this page use these sizes. They are placeholders until the model and output resolution are chosen.
+
+| Value | Size | Why |
+| --- | --- | --- |
+| Box | 42 bits | Two corners: x_min and x_max at 11 bits (up to 2047, covers 1280 wide), y_min and y_max at 10 bits (up to 1023, covers 720 tall) |
+| Score | 8 bits | Confidence from 0 to 1 in steps of 1/256 |
+| Class index | 7 bits | Up to 128 classes; 80 for COCO-trained models |
+| Candidates kept in NMS | 16 | See Suggested Values |
+| Detections drawn | 16 | See Suggested Values |
+| Model output | INT8 | 2 grids (10 × 10 and 20 × 20), 3 anchors per cell, 85 values per anchor |
+
+Each box coordinate is at most 11 bits, so the box also fits a 16-bit-per-value bus as four separate values.
 
 ## Resource Budget
 
-| Resource | Suggested limit | Main reason |
-| --- | --- | --- |
-| Flip-flops | 4,000 | Mostly the two stored result sets in the overlay renderer |
-| LUTs | 6,000 | Mostly comparators: checking each pixel against every box, and comparing boxes in NMS |
-| DSP slices | 10 | About 5 multiplies are needed, leaving room for changes |
-| Block RAM | 6 BRAM18 | 4 needed: an input buffer and lookup tables in the box decoder, plus 2 ROMs in the overlay renderer |
+| Resource | Suggested limit | Calculated estimate | Biggest user |
+| --- | --- | --- | --- |
+| Flip-flops | 4,000 | 3,132 | Two stored result sets in the overlay renderer (1,856) |
+| LUTs | 6,000 | 3,182 | Per-pixel box tests in the overlay renderer (1,040) |
+| DSP slices | 10 | 5 | 3 in the box decoder, 2 in the NMS unit |
+| Block RAM | 6 BRAM18 | 4 | 2 in the box decoder, 2 in the overlay renderer |
 
 The budget is small because inference uses most of the FPGA. For example, a YOLOv2 accelerator on an XC7Z020 used 49% of the LUTs, 70% of the block RAM and 57% of the DSP slices [1], and in a low-power object detection contest, FPGA entries using 8- or 16-bit parameters used close to 90% of the DSP slices [2].
 
-For scale, on an XC7A35T (one of the smallest likely devices), this budget is about 10% of the flip-flops, 29% of the LUTs, 11% of the DSP slices and 6% of the block RAM [3]. Each DSP slice has a 25 × 18 multiplier, so each fixed-point multiply uses one slice [3].
+For scale, on an XC7A35T (one of the smallest likely devices), this budget is about 10% of the flip-flops, 29% of the LUTs, 11% of the DSP slices and 6% of the block RAM [3].
 
-These are estimates, and will be replaced with synthesis results once there is a first build.
+The calculations below are estimates, and will be replaced with synthesis results once there is a first build. Synthesis can add registers (copying a signal that drives many loads) or remove them (unused or constant bits), so treat them as about ±20% for flip-flops and ±30% for LUTs.
+
+## Resource Calculations
+
+### Flip-flops
+
+Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or inside a DSP slice uses no fabric flip-flops.
+
+**Box decoder: 364**
+
+| Register | Bits | How it is counted |
+| --- | --- | --- |
+| Tensor position counters | 20 | channel (0–84) 7 + anchor 2 + column 5 + row 5 + grid 1 |
+| Input FIFO pointers and flags | 28 | 2 pointers × 12 bits + 4 flags (FIFO data is in block RAM) |
+| conf_thr sample | 8 | |
+| Raw anchor values held | 40 | tx, ty, tw, th, objectness × 8 bits |
+| Best class so far | 15 | highest score 8 + class index 7 |
+| Lookup table outputs | 64 | 4 sigmoids × 8 + 2 exponentials × 16 |
+| Box calculation | 126 | centres 2 × 19, sizes 2 × 19, corners 42, score 8 |
+| Output register | 59 | box 42 + score 8 + class 7 + cand_req + cand_end |
+| State machine | 4 | |
+
+**NMS unit: 663**
+
+| Register | Bits | How it is counted |
+| --- | --- | --- |
+| Ranked candidate list | 224 | 16 entries × (valid 1 + slot 4 + score 8 + keep 1) |
+| Free-slot flags | 16 | 1 per slot |
+| Box and class storage | 0 | stored in LUTRAM (would be 1,120 in flip-flops) |
+| Input candidate register | 57 | box 42 + score 8 + class 7 |
+| Area calculation | 42 | width 11 + height 10 + area 21 |
+| iou_thr sample | 8 | |
+| Pair counters | 8 | 2 × 4 bits |
+| Overlap (IoU) pipeline | 185 | two boxes 84 + overlap widths 23 + overlap area 21 + union 22 + threshold product 30 + flags 5 |
+| Output stage | 120 | scaled corners 42 + confidence 8 + result entry 58 + index 4 + counter 5 + strobes 3 |
+| State machine | 3 | |
+
+**Overlay renderer: 2,105**
+
+| Register | Bits | How it is counted |
+| --- | --- | --- |
+| Result table | 1,856 | 2 sets × 16 entries × 58 bits (valid 1 + class 7 + confidence 8 + box 42) |
+| Clock crossing | 10 | 2 toggles, 2 two-flop synchronizers, set selects, res_free |
+| Pixel counters | 23 | x 11 + y 10 + 2 edge detectors |
+| Per-line flags | 48 | 16 entries × 3 (inside box rows, on box edge rows, on label rows) |
+| Video delay line | 108 | 4 stages × (RGB 24 + hs, vs, de 3) |
+| Pipeline registers | 60 | winning box and label, character position, character code, glyph bit, colour select |
+
+The result table is 59% of all flip-flops. It must be flip-flops rather than RAM because every pixel is tested against all 16 boxes at once. Drawing 8 detections instead of 16 would save 928 flip-flops.
+
+### LUTs
+
+LUT counts use these rules of thumb for 7-series 6-input LUTs:
+
+| Logic | LUT cost |
+| --- | --- |
+| N-bit adder, subtractor or counter | about N |
+| N-bit comparison (a < b) | about N / 2 |
+| N-bit equality check | about N / 3 |
+| M-to-1 multiplexer, per output bit | about M / 4 |
+| Small lookup table (up to 64 entries), per output bit | about 1 |
+| LUTRAM, 32 entries × 6 bits | 4 |
+
+**Box decoder: 307**
+
+| Logic | LUTs | How it is counted |
+| --- | --- | --- |
+| Tensor position counters | 30 | 20 bits of counters + end-of-count checks |
+| FIFO pointers and full/empty | 35 | 2 × 12-bit counters + 2 compares |
+| Best class tracking | 10 | 8-bit compare |
+| Lookup table address select | 16 | 4:1 and 2:1 multiplexers, 8 bits each |
+| Confidence threshold check | 8 | 8-bit compare |
+| Box centres | 38 | 2 × 19-bit adders |
+| Box corners and clamping | 88 | 4 × 11-bit adders + 4 clamp compares and multiplexers |
+| Invalid box check | 22 | 2 compares |
+| Anchor size table | 20 | 6 anchors × 20 bits |
+| Output control and state machine | 40 | |
+
+**NMS unit: 890**
+
+| Logic | LUTs | How it is counted |
+| --- | --- | --- |
+| Score compares when inserting a candidate | 128 | 16 entries × 8-bit compare |
+| Shifting the ranked list | 224 | 16 entries × 14 bits |
+| Free-slot finder | 8 | 16-bit priority encoder |
+| Box and class storage (LUTRAM) | 96 | 70 bits, 2 copies for 2 read ports |
+| Box widths for area | 21 | 11-bit and 10-bit subtractors |
+| Selecting the pair being compared | 43 | 16:1 multiplexers for slots, keep bits and class check |
+| Overlap corners (max and min) | 84 | 4 compares + 4 multiplexers, about 11 bits each |
+| Overlap widths, union and threshold compare | 96 | 22 + 44 + 30 |
+| Keep-bit clearing and loop counters | 36 | |
+| Scaling to screen (offset, rounding, clamping) | 53 | the multiply itself is on a DSP slice |
+| Confidence to percentage and 2 digits | 45 | shift-and-add + binary-to-BCD |
+| Output scan and state machine | 56 | |
+
+**Overlay renderer: 1,985**
+
+| Logic | LUTs | How it is counted |
+| --- | --- | --- |
+| Per-pixel x tests | 1,040 | 16 boxes × (5 compares + 3 edge-offset adders) |
+| Selecting the result set being drawn | 370 | 2:1 multiplexer on fields read in parallel, 16 × 23 bits |
+| Per-line y tests | 280 | one entry at a time during blanking, 32:1 multiplexer on 35 bits |
+| Result table write decode | 32 | 2 sets × 16 entries |
+| Choosing which box and label are drawn | 140 | 2 priority encoders + 16:1 multiplexer on 30 bits |
+| Label character position and glyph bit | 30 | |
+| Class colour and final colour select | 48 | 24-bit palette + 24-bit 4:1 multiplexer |
+| Pixel counters, clock crossing and control | 45 | |
+
+The per-pixel x tests grow directly with the number of detections. Drawing 8 detections instead of 16 would save about 700 LUTs.
+
+### DSP slices
+
+Each DSP slice has a 25 × 18 multiplier [3], so a multiply fits in one slice if one operand is at most 25 bits and the other at most 18 bits.
+
+| Submodule | Multiply | Operand widths | DSP |
+| --- | --- | --- | --- |
+| Box decoder | objectness × class probability | 8 × 8 | 1 |
+| Box decoder | e^tw × anchor width | 16 × 10 | 1 |
+| Box decoder | e^th × anchor height | 16 × 10 | 1 |
+| NMS unit | box area, then overlap area, then screen scaling (shared, since they never run at the same time) | 11 × 10, 11 × 12 | 1 |
+| NMS unit | IoU threshold × union | 22 × 8 | 1 |
+| Overlay renderer | none | | 0 |
+| **Total** | | | **5** |
+
+The 8 × 8 confidence multiply could instead be built from about 40 LUTs if DSP slices become scarce.
+
+### Block RAM
+
+7-series block RAMs are 36 Kb and can each be used as two independent 18 Kb blocks (BRAM18) [3]. One BRAM18 holds 18,432 bits.
+
+| Submodule | Memory | Size | BRAM18 |
+| --- | --- | --- | --- |
+| Box decoder | Input FIFO | 2,048 × 8 = 16,384 bits | 1 |
+| Box decoder | Sigmoid and exponential tables | 256 × 8 + 256 × 16 = 6,144 bits | 1 |
+| Overlay renderer | Character shapes | 96 characters × 16 rows × 8 bits = 12,288 bits | 1 |
+| Overlay renderer | Class names | 80 classes × 16 characters × 7 bits = 8,960 bits | 1 |
+| **Total** | | | **4** |
+
+Class names use 16 characters because several COCO names are longer than 12 (for example, "baseball glove" is 14). Both box decoder memories could move out of block RAM if needed: the FIFO rarely fills, since the decoder produces at most one candidate every 85 cycles, so a 16-entry LUTRAM FIFO may be enough, and the two lookup tables would take about 120 LUTs.
 
 ## Suggested Values
 

@@ -2,11 +2,11 @@
 
 ## Input Pins
 - clk_inf: inference clock, used for writing results. Comes from clock source.
-- clk_pix: pixel clock of the video output (maximum x Hz frequency). Comes from clock source.
+- clk_pix: pixel clock of the video output (maximum 74.25 MHz). Comes from clock source.
 - rst: active-high reset. Comes from control FSM.
 - res_wr: result write enable. Comes from NMS unit.
-- res_idx\[N:0]: result entry index, N bits wide. Comes from NMS unit.
-- res_data\[R:0]: result entry (box, score and class), R bits wide. Comes from NMS unit.
+- res_idx\[3:0]: result entry index, 4 bits wide (16 entries). Comes from NMS unit.
+- res_data\[57:0]: result entry {valid, class, confidence, box}, 58 bits wide (1 + 7 + 8 + 42). Comes from NMS unit.
 - res_commit: all results for this tensor have been written. Comes from NMS unit.
 - vid_in_rgb\[23:0]: input pixel, 24 bits wide. Comes from video input.
 - vid_in_hs: input horizontal sync. Comes from video input.
@@ -35,5 +35,5 @@
 - Class names and character shapes shall be stored in ROMs in block RAM.
 - The overlay renderer shall draw directly on the incoming video, with no frame buffer.
 - The overlay renderer shall use the incoming sync signals for timing, so it works with any video resolution.
-- All video signals shall be delayed by a fixed x clk_pix cycles.
+- All video signals shall be delayed by a fixed 4 clk_pix cycles.
 - Pixels outside the visible area (vid_in_de = 0) shall pass through unchanged.
