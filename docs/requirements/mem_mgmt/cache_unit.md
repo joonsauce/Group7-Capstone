@@ -11,6 +11,10 @@
 ## Output Pins
 - data_out\[W-1:0]: output data from cache, W bits wide. Connects to cache controller.
 
+## Resource Requirement
+- Flops: W*C
+- LUTs: ceil(log2(C)/2) (assume 4-input LUT)
+
 ## Reset Behavior
 - The rst shall be asynchronous from the clk.
 - When rst asserts, data_out shall be 0.
