@@ -21,10 +21,12 @@ Each box coordinate is at most 11 bits, so the box also fits a 16-bit-per-value 
 
 | Resource | Suggested limit | Calculated estimate | Biggest user |
 | --- | --- | --- | --- |
-| Flip-flops | 4,000 | 3,132 | Two stored result sets in the overlay renderer (1,856) |
-| LUTs | 6,000 | 3,182 | Per-pixel box tests in the overlay renderer (1,040) |
-| DSP slices | 10 | 5 | 3 in the box decoder, 2 in the NMS unit |
+| Flip-flops | 4,000 | 3,655 | Two stored result sets in the overlay renderer (1,856) |
+| LUTs | 6,000 | 3,562 | Per-pixel box tests in the overlay renderer (1,040) |
+| DSP slices | 10 | 6 | 4 in the box decoder, 2 in the NMS unit |
 | Block RAM | 6 BRAM18 | 4 | 2 in the box decoder, 2 in the overlay renderer |
+
+Flip-flops have the least margin, about 9%. If they run short, drawing 8 detections instead of 16 frees about 930.
 
 The budget is small because inference uses most of the FPGA. For example, a YOLOv2 accelerator on an XC7Z020 used 49% of the LUTs, 70% of the block RAM and 57% of the DSP slices [1], and in a low-power object detection contest, FPGA entries using 8- or 16-bit parameters used close to 90% of the DSP slices [2].
 
@@ -38,11 +40,11 @@ The calculations below are estimates, and will be replaced with synthesis result
 
 Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or inside a DSP slice uses no fabric flip-flops.
 
-**Box decoder: 364**
+**Box decoder: 832**
 
 | Register | Bits | How it is counted |
 | --- | --- | --- |
-| Tensor position counters | 20 | channel (0–84) 7 + anchor 2 + column 5 + row 5 + grid 1 |
+| Tensor position counters | 21 | value within prediction (up to 255) 8 + prediction 2 + column 5 + row 5 + grid 1 |
 | Input FIFO pointers and flags | 28 | 2 pointers × 12 bits + 4 flags (FIFO data is in block RAM) |
 | conf_thr sample | 8 | |
 | Raw anchor values held | 40 | tx, ty, tw, th, objectness × 8 bits |
@@ -50,9 +52,13 @@ Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or i
 | Lookup table outputs | 64 | 4 sigmoids × 8 + 2 exponentials × 16 |
 | Box calculation | 126 | centres 2 × 19, sizes 2 × 19, corners 42, score 8 |
 | Output register | 59 | box 42 + score 8 + class 7 + cand_req + cand_end |
+| Configuration registers | 283 | model size 22 + grid count 2 + 3 grids × (width 7 + height 7 + stride 3) + predictions per cell 2 + 9 anchors × 20 + class count 7 + 3 modes × 2 + values per prediction 8 + bins 5 |
+| Softmax accumulators | 50 | sum of exponentials 23 + weighted sum 27 |
+| Softmax divider | 70 | remainder 24 + quotient 16 + divisor 23 + step counter 5 + control 2 |
+| Box edge distances | 64 | 4 edges × 16 bits (distribution mode) |
 | State machine | 4 | |
 
-**NMS unit: 663**
+**NMS unit: 718**
 
 | Register | Bits | How it is counted |
 | --- | --- | --- |
@@ -65,6 +71,7 @@ Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or i
 | Pair counters | 8 | 2 × 4 bits |
 | Overlap (IoU) pipeline | 185 | two boxes 84 + overlap widths 23 + overlap area 21 + union 22 + threshold product 30 + flags 5 |
 | Output stage | 120 | scaled corners 42 + confidence 8 + result entry 58 + index 4 + counter 5 + strobes 3 |
+| Configuration registers | 55 | 2 scale factors × 12 + padding 10 + screen size 21 |
 | State machine | 3 | |
 
 **Overlay renderer: 2,105**
@@ -78,7 +85,7 @@ Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or i
 | Video delay line | 108 | 4 stages × (RGB 24 + hs, vs, de 3) |
 | Pipeline registers | 60 | winning box and label, character position, character code, glyph bit, colour select |
 
-The result table is 59% of all flip-flops. It must be flip-flops rather than RAM because every pixel is tested against all 16 boxes at once. Drawing 8 detections instead of 16 would save 928 flip-flops.
+The result table is 51% of all flip-flops. It must be flip-flops rather than RAM because every pixel is tested against all 16 boxes at once. Drawing 8 detections instead of 16 would save 928 flip-flops.
 
 ### LUTs
 
@@ -93,7 +100,7 @@ LUT counts use these rules of thumb for 7-series 6-input LUTs:
 | Small lookup table (up to 64 entries), per output bit | about 1 |
 | LUTRAM, 32 entries × 6 bits | 4 |
 
-**Box decoder: 307**
+**Box decoder: 657**
 
 | Logic | LUTs | How it is counted |
 | --- | --- | --- |
@@ -105,10 +112,16 @@ LUT counts use these rules of thumb for 7-series 6-input LUTs:
 | Box centres | 38 | 2 × 19-bit adders |
 | Box corners and clamping | 88 | 4 × 11-bit adders + 4 clamp compares and multiplexers |
 | Invalid box check | 22 | 2 compares |
-| Anchor size table | 20 | 6 anchors × 20 bits |
+| Anchor size select | 60 | 9:1 multiplexer on 20 bits (anchors are loaded registers, not a fixed table) |
+| Configuration write decode | 30 | address compare and write enables |
+| Softmax accumulators | 50 | 23-bit and 27-bit adders |
+| Softmax divider | 50 | 24-bit subtractor and control |
+| Edge distances to corners | 40 | distribution mode |
+| Decoding mode routing | 120 | multiplexers choosing each step's input by mode |
+| Whole-frame box | 20 | classification mode |
 | Output control and state machine | 40 | |
 
-**NMS unit: 890**
+**NMS unit: 910**
 
 | Logic | LUTs | How it is counted |
 | --- | --- | --- |
@@ -124,8 +137,9 @@ LUT counts use these rules of thumb for 7-series 6-input LUTs:
 | Scaling to screen (offset, rounding, clamping) | 53 | the multiply itself is on a DSP slice |
 | Confidence to percentage and 2 digits | 45 | shift-and-add + binary-to-BCD |
 | Output scan and state machine | 56 | |
+| Configuration write decode | 20 | address compare and write enables |
 
-**Overlay renderer: 1,985**
+**Overlay renderer: 1,995**
 
 | Logic | LUTs | How it is counted |
 | --- | --- | --- |
@@ -137,6 +151,7 @@ LUT counts use these rules of thumb for 7-series 6-input LUTs:
 | Label character position and glyph bit | 30 | |
 | Class colour and final colour select | 48 | 24-bit palette + 24-bit 4:1 multiplexer |
 | Pixel counters, clock crossing and control | 45 | |
+| Configuration write decode | 10 | class-name RAM write enable |
 
 The per-pixel x tests grow directly with the number of detections. Drawing 8 detections instead of 16 would save about 700 LUTs.
 
@@ -149,10 +164,11 @@ Each DSP slice has a 25 × 18 multiplier [3], so a multiply fits in one slice if
 | Box decoder | objectness × class probability | 8 × 8 | 1 |
 | Box decoder | e^tw × anchor width | 16 × 10 | 1 |
 | Box decoder | e^th × anchor height | 16 × 10 | 1 |
+| Box decoder | bin index × exponential (softmax weighted sum) | 4 × 16 | 1 |
 | NMS unit | box area, then overlap area, then screen scaling (shared, since they never run at the same time) | 11 × 10, 11 × 12 | 1 |
 | NMS unit | IoU threshold × union | 22 × 8 | 1 |
 | Overlay renderer | none | | 0 |
-| **Total** | | | **5** |
+| **Total** | | | **6** |
 
 The 8 × 8 confidence multiply could instead be built from about 40 LUTs if DSP slices become scarce.
 
@@ -163,12 +179,12 @@ The 8 × 8 confidence multiply could instead be built from about 40 LUTs if DSP 
 | Submodule | Memory | Size | BRAM18 |
 | --- | --- | --- | --- |
 | Box decoder | Input FIFO | 2,048 × 8 = 16,384 bits | 1 |
-| Box decoder | Sigmoid and exponential tables | 256 × 8 + 256 × 16 = 6,144 bits | 1 |
+| Box decoder | Offset, size and score tables | 256 × 8 + 256 × 16 + 256 × 8 = 8,192 bits | 1 |
 | Overlay renderer | Character shapes | 96 characters × 16 rows × 8 bits = 12,288 bits | 1 |
-| Overlay renderer | Class names | 80 classes × 16 characters × 7 bits = 8,960 bits | 1 |
+| Overlay renderer | Class names (written at startup) | 80 classes × 16 characters × 7 bits = 8,960 bits | 1 |
 | **Total** | | | **4** |
 
-Class names use 16 characters because several COCO names are longer than 12 (for example, "baseball glove" is 14). Both box decoder memories could move out of block RAM if needed: the FIFO rarely fills, since the decoder produces at most one candidate every 85 cycles, so a 16-entry LUTRAM FIFO may be enough, and the two lookup tables would take about 120 LUTs.
+Supporting several decoding modes adds a softmax unit (accumulators, a divider and one DSP slice) and mode routing to the box decoder: about 200 flip-flops and 280 LUTs, included above. Because settings are loaded at startup, the lookup tables and class names are writable RAMs rather than ROMs; this uses the same block RAM, and adds about 320 flip-flops of configuration registers and 100 LUTs of write logic, already included above. Class names use 16 characters because several COCO names are longer than 12 (for example, "baseball glove" is 14). Both box decoder memories could move out of block RAM if needed: the FIFO rarely fills, since the decoder produces at most one candidate every 85 cycles, so a 16-entry LUTRAM FIFO may be enough, and the two lookup tables would take about 120 LUTs.
 
 ## Suggested Values
 

@@ -20,13 +20,15 @@ tensor → Box Decoder → NMS Unit → Overlay Renderer → video out
 * When the reset is asserted, all outputs must be 0.
 * All logic shall be written in HDL, with no soft processor and no floating point.
 * The module must use at most 4,000 flip-flops, 6,000 LUTs, 10 DSP slices and 6 BRAM18. See [Design Rationale](rationale.md) for the calculations.
-* All model-specific settings (grid sizes, anchors, number of classes, lookup tables and class names) shall come from the model compiler, not be written into the HDL by hand.
+* All model-specific settings (grid sizes, anchors, number of classes, lookup tables and class names) shall be loaded at startup through a configuration interface, from the configuration image produced by the model compiler. Changing models shall not require re-synthesis.
+* The module shall not accept a tensor until all settings have been loaded (cfg_done is HI).
+* The configuration loader that writes the settings is outside this module, and shall be shared with weight loading (owner to be agreed with the control and memory management modules).
 
 ## Box Decoder
 
 * There shall be 1 box decoder.
 * The box decoder must accept the output tensor from the inference unit as an input.
-* The box decoder must convert the tensor into boxes, confidence scores and class labels.
+* The box decoder must convert the tensor into boxes, confidence scores and class labels, using a decoding mode selected at startup (anchor-based YOLO, anchor-free YOLO or classification).
 * The box decoder must discard boxes below a confidence threshold.
 * Sigmoid and exponential functions shall be implemented as lookup tables.
 * The box decoder must process one tensor value per clock cycle.
@@ -57,9 +59,9 @@ tensor → Box Decoder → NMS Unit → Overlay Renderer → video out
 ## Model Compiler
 
 * There shall be 1 model compiler, run on a PC before the model is loaded.
-* The model compiler must read a trained model file and produce the settings and data files the object detection hardware needs.
+* The model compiler must read a trained model file and produce a configuration image that is loaded into the hardware at startup.
 * The model compiler must check that a model fits the hardware limits, and reject it with a reason if it does not.
-* The model compiler must support anchor-based YOLO models (YOLOv3, v4, v5 and v7 layouts).
+* The model compiler must support anchor-based YOLO (v3, v4, v5, v7), anchor-free YOLO (YOLOX, YOLOv8 and similar) and classification models, by selecting the box decoder's decoding mode.
 * The model compiler must produce reference outputs for test images, for use in testbenches.
 
 [Model Compiler Requirements](model_compiler.md)
