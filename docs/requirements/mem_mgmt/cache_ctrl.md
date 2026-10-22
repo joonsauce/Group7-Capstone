@@ -32,7 +32,7 @@
 - When rst asserts, data_valid shall be 0. 
 
 ## Cache organization
-- TBD
+- Least significant cache address index must contain the values from the least significant row/column.
 
 ## Cache write address algorithm
 - When wr_en asserts, addr_out shall only be set to a value of Y if and only if data_valid\[Y] is 0.
