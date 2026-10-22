@@ -3,7 +3,8 @@
 ## Setup
 1. Go to https://github.com/steveicarus/iverilog/releases and download **Stable version 13.0**. You just need the .zip folder from there. 
 2. Unzip the .zip folder in your Linux/Unix environment.
-3. Run the following commands:
+3. Install prerequisites with: `sudo apt install -y autoconf gperf make gcc g++ bison flex`.
+4. Run the following commands:
     - `cd iverilog-13_0/iverilog-13_0`
     - `chmod +x configure`
     - `./configure`
