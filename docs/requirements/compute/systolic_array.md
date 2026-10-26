@@ -61,3 +61,8 @@ The systolic array shall interface with the accelerator's control logic, input b
 | IF-07 | The array shall define the timing relationship between input acceptance, internal computation, and output validity. |
 | IF-08 | The array shall define the maximum supported workload dimensions and the handling of workloads smaller than the array dimensions. |
 | IF-09 | The array shall expose control signals for stalling the array. |
+
+## Resource estimates
+Each PE needs a 16-bit activation register, a 16-bit weight register, a 16-bit weight buffer, a 64-bit accumulator, and 16 extra flops for control overhead, totalling to 128 flops per PE.
+
+Each PE also needs a 16-bit integer multiplier and a 64-bit integer adder.
