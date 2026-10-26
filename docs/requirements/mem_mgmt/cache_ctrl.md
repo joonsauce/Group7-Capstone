@@ -31,9 +31,6 @@
 - When rst asserts, mem_addr shall be 0.
 - When rst asserts, data_valid shall be 0. 
 
-## Cache organization
-- Least significant cache address index must contain the values from the least significant row/column.
-
 ## Cache write address algorithm
 - When wr_en asserts, addr_out shall only be set to a value of Y if and only if data_valid\[Y] is 0.
 - On the next clock cycle after wr_en asserts, data_valid\[addr_out] shall be set to 1.
