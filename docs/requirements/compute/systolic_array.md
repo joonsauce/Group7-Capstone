@@ -17,7 +17,7 @@ The systolic array is the main computational block for the circuit. It comprises
 | FR-09 | The array shall support reset to initialize its control state and prevent stale partial sums from contaminating subsequent computations. |
 | FR-10 | The array shall support configurable workload dimensions up to the maximum dimensions specified by the system architecture. |
 | FR-11 | The array shall support a mechanism for loading initial values or clearing accumulators before a new computation. |
-| FR-12 | The array shall support convolution with different strides and with padding
+| FR-12 | The array shall support convolution with different strides and with padding. |
 
 ## Processing element requirements
 
@@ -60,3 +60,4 @@ The systolic array shall interface with the accelerator's control logic, input b
 | IF-06 | The array shall support a defined protocol for extracting results and signaling completion. |
 | IF-07 | The array shall define the timing relationship between input acceptance, internal computation, and output validity. |
 | IF-08 | The array shall define the maximum supported workload dimensions and the handling of workloads smaller than the array dimensions. |
+| IF-09 | The array shall expose control signals for stalling the array. |
