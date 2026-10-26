@@ -6,7 +6,7 @@
 - PCU: Parallel Compute Unit
 
 ## Cache
-- There shall be 1 cache storage unit for each MAC array column.
+- There shall be 1 cache storage unit for each systolic array core.
 - There shall be 1 cache controller unit for each cache storage unit.
 - Each cache storage unit shall store x model weights.
 - Each cache storage unit shall store x intermediate values from the MAC array.
