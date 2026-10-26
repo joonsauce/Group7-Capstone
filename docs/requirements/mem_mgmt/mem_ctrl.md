@@ -34,6 +34,7 @@
 
 ## Startup
 - Model weights can only be loaded onto the RAM in the control FSM's STARTUP state.
+- Instructions can only be loaded onto the RAM in the control FSM's STARTUP state.
 - When wr_en is 1, mem_wr_en shall be equal to an inverted clk.
 - When wr_en is 1, mem_rd_en shall be 0.
 - When wr_en is 1, mem_data_out shall follow mem_data_in.
