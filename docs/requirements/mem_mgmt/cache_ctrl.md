@@ -37,7 +37,7 @@
 
 ## Mission-mode Behavior
 - When mac_req is 0, addr_out shall be 0. 
-- When mac_req asserts, addr_out shall equal addr_in on the next posedge of clk.
+- When mac_req asserts, addr_out shall equal addr_in.
 - When mac_req asserts, data_valid\[addr_out] shall be set to 0.
 - When mac_req asserts, rd_en shall assert for one clock cycle.
 - When mac_req asserts, mac_req_d shall be set to 1 for one clock cycle.
