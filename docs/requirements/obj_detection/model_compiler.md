@@ -66,9 +66,10 @@ Each address holds one 16-bit value. Unused bits are 0.
 | 021 + 2a | Anchor a height, in pixels | Box decoder |
 | 040 | Horizontal scale factor, model to screen (unsigned, 4 integer and 8 fraction bits) | NMS unit |
 | 041 | Vertical scale factor, model to screen (same format) | NMS unit |
-| 042 | Rows of letterbox padding at the top of the model input | NMS unit |
+| 042 | Letterbox mode: rows of padding at the top of the model input. Crop mode: rows cut off the top of the screen | NMS unit |
 | 043 | Screen width, in pixels | NMS unit |
 | 044 | Screen height, in pixels | NMS unit |
+| 045 | Fit mode: 0 = letterbox, 1 = crop | NMS unit |
 | 100 to 1FF | Score table, 256 entries (usually sigmoid) | Box decoder |
 | 200 to 2FF | Size table, 256 entries (usually exponential) | Box decoder |
 | 300 to 3FF | Offset table, 256 entries (sigmoid, scaled sigmoid or plain value) | Box decoder |

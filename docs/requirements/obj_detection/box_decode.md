@@ -1,24 +1,24 @@
 # Box Decoder Requirements
 
 ## Input Pins
-- clk: inference clock (maximum 100 MHz). Comes from clock source.
+- clk: inference clock. Comes from clock source.
 - rst: active-high reset. Comes from control FSM.
-- conf_thr\[7:0]: confidence threshold, 8 bits wide. Comes from control FSM.
+- conf_thr: confidence threshold. Comes from config.
 - tns_req: tensor value is valid. Comes from inference output buffer.
-- tns_data\[7:0]: one INT8 tensor value, 8 bits wide. Comes from inference output buffer.
+- tns_data: one INT8 tensor value. Comes from inference output buffer.
 - tns_last: HI with the last value of the tensor. Comes from inference output buffer.
 - cand_ack: candidate accepted. Comes from NMS unit.
 - cfg_wr: configuration write enable, HI for one clk cycle per value. Comes from configuration loader.
-- cfg_addr\[11:0]: configuration address, 12 bits wide (see the configuration map in [Model Compiler Requirements](model_compiler.md)). Comes from configuration loader.
-- cfg_data\[15:0]: configuration value, 16 bits wide. Comes from configuration loader.
+- cfg_addr: configuration address (see the configuration map in [Model Compiler Requirements](model_compiler.md)). Comes from configuration loader.
+- cfg_data: configuration value. Comes from configuration loader.
 - cfg_done: HI once every setting has been loaded. Comes from configuration loader.
 
 ## Output Pins
 - tns_ack: tensor value accepted. Connects to inference output buffer.
 - cand_req: candidate is valid. Connects to NMS unit.
-- cand_box\[41:0]: candidate box corners {x_min, y_min, x_max, y_max}, 42 bits wide (11 + 10 + 11 + 10). Connects to NMS unit.
-- cand_score\[7:0]: candidate confidence score, 8 bits wide. Connects to NMS unit.
-- cand_cls\[6:0]: candidate class index, 7 bits wide (up to 128 classes). Connects to NMS unit.
+- cand_box: candidate box corners {x_min, y_min, x_max, y_max}. Connects to NMS unit.
+- cand_score: candidate confidence score. Connects to NMS unit.
+- cand_cls: candidate class index (up to 128 classes). Connects to NMS unit.
 - cand_end: HI after the last candidate of a tensor. Connects to NMS unit.
 
 ## Reset Behavior
