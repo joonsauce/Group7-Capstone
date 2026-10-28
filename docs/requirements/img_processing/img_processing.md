@@ -1,6 +1,6 @@
 # I/O Image Processing Module Requirements
 
-This module moves image data between the outside world and the accelerator. It configures and captures frames from the camera, buffers them, resizes a copy to the accelerator core's input resolution, and serializes the annotated video stream out to a display.
+This module moves image data between the outside world and the accelerator. It configures and captures frames from the camera, buffers them in on-chip BRAM, resizes a copy to the accelerator core's input resolution, and serializes the annotated video stream out to a display.
 
 ## Key Terms
 - **SerDes**: Serializer/Deserializer
@@ -8,39 +8,43 @@ This module moves image data between the outside world and the accelerator. It c
 - **SCCB**: Serial Camera Control Bus. OmniVision's I²C-compatible register-configuration bus (https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2021/jfw225_aei23_dsb298/jfw225_aei23_dsb298/SCCBSpec_AN.pdf)
 - **TMDS**: Transition-Minimized Differential Signalling. The physical layer used by DVI/HDMI (https://scienceinsights.org/what-is-tmds-the-signal-behind-hdmi-and-dvi/)
 - **CDC**: Clock Domain Crossing (https://anysilicon.com/clock-domain-crossing-cdc/)
+- **BRAM**: on-chip block RAM
 - **Input tensor**: the resized frame in the layout the accelerator core consumes
 - **Frame**: one complete image. A *partial frame* is never a valid unit of transfer
+- **Video stream**: a frame sent one pixel per `clk_pix` cycle with HSYNC, VSYNC and data-enable (DE), as on a display cable
+- **Asserted / HI**: the signal is at logic 1 (a level). Edges are always called out as "rises" or "falls"
 
 ## Scope
-**In scope:** camera register configuration, pixel capture and deserialization, colour-format conversion, frame buffering, resizing/cropping to the accelerator input, display timing generation, TMDS encoding and output serialization.
+**In scope:** camera register configuration, pixel capture and deserialization, colour-format conversion, frame buffering in BRAM, resizing/cropping to the accelerator input, display timing generation, TMDS encoding and output serialization, and integrating the Control Unit's input synchronizer into the camera path.
 
-**Out of scope:** quantization of the input tensor (Digital Logic Optimization), drawing bounding boxes and labels (Object Detection/Classification), and arbitration of shared external memory (Memory Management). This module exposes the interfaces those modules plug into.
+**Out of scope:** quantization of the input tensor (Digital Logic Optimization), drawing bounding boxes and labels (Object Detection/Classification), clock generation and division (Control Unit), and the design of the async FIFO synchronizer circuit (Control Unit). This module exposes the interfaces those modules plug into. Frames never go through Memory Management or external DRAM.
 
 ## Sub-modules
 
 | ID | Sub-module | Summary | Requirements |
 |----|------------|---------|--------------|
 | IMG-CFG | Camera Configuration | SCCB master and register ROM that bring the sensor up at reset | [cam_config.md](cam_config.md) |
-| IMG-CAP | Input Capture | Camera interface, deserialization, format conversion, CDC into the system clock | [input_capture.md](input_capture.md) |
-| IMG-FB  | Frame Buffer | Multi-buffered frame storage that decouples camera rate from display rate | [frame_buffer.md](frame_buffer.md) |
-| IMG-RSZ | Image Resizer | Crop/scale to the accelerator input resolution and emit the input tensor | [resizer.md](resizer.md) |
-| IMG-OUT | Video Output | Display timing, overlay hook, TMDS encoding and output serializer | [video_output.md](video_output.md) |
+| IMG-CAP | Input Capture | Camera interface, deserialization, format conversion, CDC into `clk_sys` through the Control Unit's async FIFO | [input_capture.md](input_capture.md) |
+| IMG-FB  | Frame Buffer | Multi-buffered frame storage in BRAM that decouples camera rate from display rate | [frame_buffer.md](frame_buffer.md) |
+| IMG-RSZ | Image Resizer | Crop or letterbox, then scale to the accelerator input resolution, and emit the input tensor | [resizer.md](resizer.md) |
+| IMG-OUT | Video Output | Display timing, video stream to and from the overlay, TMDS encoding and output serializer | [video_output.md](video_output.md) |
 
 ```mermaid
 flowchart LR
-    CAM[Camera sensor] -- DVP / MIPI --> CAP[IMG-CAP<br/>Input Capture]
+    CAM[Camera sensor] -- DVP --> CAP[IMG-CAP<br/>Input Capture<br/>+ Control Unit async FIFO]
     CFG[IMG-CFG<br/>Camera Config] -- SCCB --> CAM
-    CAP -- pixel stream --> FB[IMG-FB<br/>Frame Buffer]
-    CAP -- pixel stream --> RSZ[IMG-RSZ<br/>Resizer]
-    RSZ -- input tensor --> ACC[(Accelerator core)]
-    ACC -- detections --> OBJ[Object Detection<br/>overlay]
-    FB -- frame read --> OUT[IMG-OUT<br/>Video Output]
-    OBJ -- overlay --> OUT
+    CAP -- RGB565 --> FB[IMG-FB<br/>Frame Buffer<br/>BRAM]
+    CAP -- RGB888 --> RSZ[IMG-RSZ<br/>Resizer]
+    RSZ -- input tensor --> ACC[(Accelerator<br/>input buffer)]
+    CFGIMG[(Configuration<br/>image)] -. crop / scale .-> RSZ
+    FB -- pixels --> OUT[IMG-OUT<br/>Video Output]
+    OUT -- frame as video stream --> OBJ[Object Detection<br/>overlay]
+    OBJ -- annotated video stream --> OUT
     OUT -- TMDS --> DISP[Display]
-    FB <-. frame storage .-> MEM[Memory Management]
+    CLK[Control Unit<br/>clock divider] -. XCLK, clk_pix, clk_disp .-> OUT
 
     classDef external fill:#fde68a,stroke:#b45309,color:#000
-    class CAM,ACC,OBJ,DISP,MEM external
+    class CAM,ACC,CFGIMG,OBJ,DISP,CLK external
 ```
 
 Highlighted boxes are outside the I/O Image Processing module.
@@ -49,7 +53,7 @@ Highlighted boxes are outside the I/O Image Processing module.
 These assumptions hold until the open decisions below are closed. Every number derived from them is marked so it can be updated in one place.
 
 - **Camera:** an OV7670 or OV5640-class sensor within the $20 budget, outputting 640×480 RGB565 at 30 fps over DVP.
-- **Display:** anyone's HDMI compatible monitor that matches the CLK requirements outlined by obj. detection module
+- **Display:** any HDMI/DVI monitor that accepts 640×480 at 59.94 Hz (`clk_pix` = 25.175 MHz). IMG-OUT owns the display mode (OD-5); Object Detection's overlay follows whatever timing it receives, up to 74.25 MHz.
 - **Accelerator input:** W<sub>in</sub> × H<sub>in</sub> × 3 channels at 8 bits per channel. The exact resolution is TBD and depends on the network chosen.
 
 ## System-Level Requirements
@@ -57,22 +61,37 @@ These assumptions hold until the open decisions below are closed. Every number d
 ### Functional
 - The module shall configure the camera sensor automatically after reset, with no software processor involved.
 - The module shall capture complete frames from the camera and convert them to an internal RGB888 pixel format.
+- The module shall store frames in on-chip BRAM. Frames shall not use Memory Management or external DRAM.
 - The module shall provide every captured frame to the Image Resizer. Frames the accelerator cannot accept shall be dropped whole, never truncated.
 - The module shall produce a continuous, standards-compliant video signal on the display output, including when no new camera frame or detection result is available.
-- The module shall give the Object Detection module per-pixel access to the outgoing stream (pixel value, x, y, frame ID) so it can draw overlays.
-- The module shall publish the crop offset and scale factors used by the resizer, so bounding boxes in accelerator coordinates can be mapped back to display coordinates.
-- The module shall tag each frame with a frame ID that follows it through the resizer, the accelerator, and the output, so detections are drawn on the frame they were computed from (subject to OD-3).
+- The module shall give the Object Detection module each complete outgoing frame as a video stream (RGB888, HSYNC, VSYNC, DE), and shall display the annotated stream it returns.
+- The resizer's crop/letterbox and scale settings shall come from the same configuration image that Object Detection uses to map boxes back to display coordinates, so the two always agree.
+- The module shall tag each frame with a frame ID that follows it through the resizer and the frame buffer, so glass-to-glass latency can be measured. The frame ID is not sent to the overlay.
 
 ### Performance
-- The input path shall sustain the camera's full frame rate (≥ 30 fps baseline) with zero dropped pixels.
-- The output path shall sustain the display refresh rate (60 Hz) with zero underflows.
+- The input path shall sustain the camera's full frame rate (≥ 30 fps baseline) with zero dropped pixels under nominal operation. On overflow, the frame shall be dropped whole and counted.
+- The output path shall sustain the display refresh rate (59.94 Hz) with zero underflows.
 - Latency from the last pixel of a frame leaving the camera to the last pixel of its input tensor being available to the accelerator shall be ≤ TBD µs. Target: ≤ 1 ms beyond the frame time.
 - The module's contribution to glass-to-glass latency shall be measurable with on-chip timestamp counters, to support the benchmarking deliverable.
 
 ### Clocks
-- The module shall operate across at least these clock domains: the camera pixel clock, the system/inference clock, the display pixel clock, and the TMDS serial clock (5× the pixel clock, DDR).
-- Every crossing between those domains shall use a documented, verified CDC structure: an async FIFO or a handshake synchronizer.
-- The module shall generate the camera's reference clock (XCLK, typically 24 MHz) from an on-chip PLL.
+- The module shall use these clock domains, named as in the top-level naming scheme:
+
+| Clock | Source | Baseline | Used by |
+|-------|--------|----------|---------|
+| `pclk` | Camera DVP output (2 × pixel rate) | 24 MHz | IMG-CAP write side |
+| `clk_sys` | FPGA oscillator | 100 MHz | IMG-CFG, IMG-CAP read side, IMG-FB write side, IMG-RSZ |
+| `clk_pix` | Control Unit clock divider | 25.175 MHz | IMG-FB read side, IMG-OUT, overlay |
+| `clk_disp` | Control Unit clock divider (5 × `clk_pix`) | 125.875 MHz, both edges | IMG-OUT serializers |
+
+- `pclk` is generated by the camera, so it is not the same clock as the display's `clk_pix`, even though both are pixel clocks.
+- The camera's reference clock XCLK (24 MHz) shall come from the Control Unit's clock divider.
+- Every crossing between those domains shall use a documented, verified CDC structure: an async FIFO, a dual-clock BRAM, or a handshake synchronizer.
+
+### Reset
+- `rst` is active-high, asserted asynchronously and released synchronously in each clock domain, until the team-wide definition is set in `top_level.md`.
+- Every sub-module document defines its outputs while `rst` is asserted.
+- The video path (IMG-FB read side and IMG-OUT) shall reset on `rst` only, never on pipeline stage resets or stalls, so the display is not blanked by an accelerator reset.
 
 ### Resource Budget (parametric, no hardware assumed)
 Usage is computed only from resolution, pixel format and clocks. No camera, FPGA, memory or display chip is assumed, so these numbers are what any implementation has to store, move and compute. Logic (gates or LUTs) depends on the target technology and is not estimated; it comes from synthesis once a target is chosen.
@@ -85,9 +104,9 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 | b | Bits per stored pixel (RGB444 = 12, RGB565 = 16, RGB666 = 18, RGB888 = 24) | 16 or 24 |
 | C, b<sub>c</sub> | Colour channels, bits per channel inside the pipeline | 3, 8 |
 | F<sub>in</sub> | Input frame rate | 30 fps |
-| f<sub>in</sub> | Input pixel clock (peak pixels/s within a line) | 12 MHz |
+| f<sub>in</sub> | Input pixel rate (peak pixels/s within a line); `pclk` = 2 · f<sub>in</sub> | 12 MHz |
 | f<sub>sys</sub> | System clock | 100 MHz |
-| F<sub>out</sub> | Display refresh rate | 60 Hz |
+| F<sub>out</sub> | Display refresh rate | 59.94 Hz |
 | H<sub>tot</sub> × V<sub>tot</sub> | Display frame size including blanking | 800 × 525 |
 | s | Serial bits per channel symbol (TMDS = 10) | 10 |
 | N<sub>buf</sub> | Frames stored | 3 |
@@ -101,9 +120,8 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 | Quantity | Formula |
 |----------|---------|
 | Frame size | S = W · H · b bits |
-| Frame storage | N<sub>buf</sub> · S |
+| Frame storage (BRAM) | N<sub>buf</sub> · S |
 | Average input pixel rate | R<sub>in</sub> = W · H · F<sub>in</sub> |
-| Frame buffer write / read bandwidth | S · F<sub>in</sub> / S · F<sub>out</sub> |
 | Display pixel clock | f<sub>pix</sub> = H<sub>tot</sub> · V<sub>tot</sub> · F<sub>out</sub> |
 | FIFO depth | D = 2<sup>⌈log₂(L · W)⌉</sup> (power of two for Gray-code pointers) |
 | FIFO storage | D · (b + 2) bits (pixel + start-of-frame + end-of-line) |
@@ -116,55 +134,57 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 | Counter for a range of N | ⌈log₂N⌉ bits |
 
 **Clock constraints:**
-- f<sub>in</sub> ≥ R<sub>in</sub>, so a whole frame fits in one frame time: 12 MHz ≥ 9.22 Mpixel/s.
+- f<sub>in</sub> ≥ R<sub>in</sub>, so a whole frame fits in one frame time: 12 MHz ≥ 9.22 Mpixel/s. `pclk` = 2 · f<sub>in</sub> = 24 MHz, since the camera sends two bytes per pixel.
 - f<sub>sys</sub> ≥ f<sub>in</sub>, since capture and the resizer process one pixel per clock: 100 MHz ≥ 12 MHz.
-- H<sub>tot</sub> ≥ W and V<sub>tot</sub> ≥ H; f<sub>pix</sub> = 800 × 525 × 60 = 25.2 MHz.
-- Serial clock = s · f<sub>pix</sub> = 252 MHz (126 MHz if both clock edges are used).
+- H<sub>tot</sub> ≥ W and V<sub>tot</sub> ≥ H; f<sub>pix</sub> = 800 × 525 × 59.94 = 25.175 MHz (VESA 640×480@60).
+- Serial clock = s · f<sub>pix</sub> = 251.75 MHz (125.875 MHz if both clock edges are used).
 
 #### Usage (worked example, 640 × 480)
 
 | Quantity | RGB565 (b = 16) | RGB888 (b = 24) |
 |----------|-----------------|-----------------|
 | Frame size | 4,915,200 bits (614,400 B) | 7,372,800 bits (921,600 B) |
-| Frame storage (3 frames) | 14.7 Mbit (1.84 MB) | 22.1 Mbit (2.76 MB) |
-| Frame buffer write (30 fps) | 147.5 Mbit/s (18.4 MB/s) | 221.2 Mbit/s (27.6 MB/s) |
-| Frame buffer read (60 Hz) | 294.9 Mbit/s (36.9 MB/s) | 442.4 Mbit/s (55.3 MB/s) |
-| **Frame buffer total** | **442.4 Mbit/s (55.3 MB/s)** | **663.6 Mbit/s (82.9 MB/s)** |
-| FIFO storage (3 FIFOs × 1,024 entries) | 55,296 bits | 79,872 bits |
+| Frame storage (3 frames, BRAM) | 14.7 Mbit (1.84 MB) | 22.1 Mbit (2.76 MB) |
+| FIFO storage (1 FIFO × 1,024 entries, IMG-CAP) | 18,432 bits | 26,624 bits |
 | Line buffer | 15,360 bits | 15,360 bits |
 | Camera config ROM (if used) | 4,096 bits | 4,096 bits |
-| **Buffer memory total** | **74,752 bits (73 Kbit)** | **99,328 bits (97 Kbit)** |
-| **Register bits** (see roll-up) | **~1,160** | **~1,185** |
+| **Buffer memory total** | **37,888 bits (37 Kbit)** | **46,080 bits (45 Kbit)** |
+| **Register bits** (see roll-up) | **~1,035** | **~1,050** |
 | Multipliers | 6 × (9 × 8 bit) | 6 × (9 × 8 bit) |
 | Multiply rate | ≤ 55.3 M/s average, ≤ 72 M/s peak | same |
 | Input tensor (224 × 224) | 1,204,224 bits (150,528 B), 36.1 Mbit/s at 30 fps | same |
-| Display output | 4 lanes × 252 Mbit/s = 1.01 Gbit/s | same |
+| Display output | 4 lanes × 251.75 Mbit/s = 1.007 Gbit/s | same |
 
-Frame storage is the only quantity in the Mbit range. It is ~200× the buffer memory, and it is what decides between on-chip and external memory (OD-2).
+Frame storage is the only quantity in the Mbit range, roughly 390× the buffer memory. It decides how many frames, at what resolution and format, fit in the chosen board's BRAM (OD-2). Options are listed in [frame_buffer.md](frame_buffer.md#resource-budget).
 
 **Register bit roll-up** (datapath, counters and FIFO control only; control FSMs and handshake glue depend on implementation and are not counted):
 
 | Sub-module | RGB565 | RGB888 | Driven by |
 |------------|--------|--------|-----------|
 | [IMG-CFG](cam_config.md) (if used) | 73 | 73 | Register table size, f<sub>sys</sub> |
-| [IMG-CAP](input_capture.md) | 191 | 199 | b, W, H, FIFO depth |
-| [IMG-FB](frame_buffer.md) | 266 | 276 | b, N<sub>buf</sub>, frame size |
-| [IMG-RSZ](resizer.md) | 414 | 414 | C, b<sub>c</sub>, W<sub>c</sub> (works on internal RGB888) |
-| [IMG-OUT](video_output.md) | 215 | 223 | H<sub>tot</sub>, V<sub>tot</sub>, C, s |
-| **Total** | **1,159** | **1,185** | |
+| [IMG-CAP](input_capture.md) | 217 | 233 | b, W, H, FIFO depth |
+| [IMG-FB](frame_buffer.md) | 106 | 106 | N<sub>buf</sub>, W, H |
+| [IMG-RSZ](resizer.md) | 422 | 422 | C, b<sub>c</sub>, W<sub>c</sub> (works on internal RGB888) |
+| [IMG-OUT](video_output.md) | 216 | 216 | H<sub>tot</sub>, V<sub>tot</sub>, C, s |
+| **Total** | **1,034** | **1,050** | |
 
 Add a margin when these become limits; the bilinear datapath and FIFO control are counted exactly, but control logic is not. Replace the numbers with post-synthesis results as RTL lands.
 
 ### Interfaces
-- All streaming interfaces between sub-modules, and to other modules, shall use a valid/ready handshake with start-of-frame and end-of-line sideband signals, in the style of AXI4-Stream (`tvalid`, `tready`, `tdata`, `tuser`=SOF, `tlast`=EOL). The handshake shall align with the Digital Logic Control module's request/acknowledge convention.
+- All streaming interfaces between sub-modules, and to the accelerator, shall use a single-cycle valid/ready handshake with start-of-frame and end-of-line sideband signals, in the style of AXI4-Stream (`tvalid`, `tready`, `tdata`, `tuser`=SOF, `tlast`=EOL). A value transfers on every `clk_sys` cycle where both valid and ready are HI. The 4-phase request/acknowledge handshake is not used for pixel or tensor streams.
+- The video stream to and from Object Detection is fixed-rate and uses HSYNC, VSYNC and DE instead of valid/ready.
+- Input Capture shall never back-pressure the camera, and the resizer shall never back-pressure Input Capture.
 - The display output path shall never apply back-pressure upstream into a fixed-rate source. Rate mismatch is absorbed only by the frame buffer.
 
 | Peer module | Direction | Interface | Notes |
 |-------------|-----------|-----------|-------|
-| Memory Management | IMG → MEM, MEM → IMG | Memory read/write requests | Frame buffer storage; input tensor write (if the tensor lives in shared RAM) |
-| Digital Logic Optimization | IMG → DLO | Input tensor stream, uint8 RGB | Quantization/zero-point handled downstream |
-| Digital Logic Control | ↔ | Frame-ready / accelerator-busy handshake | Drives the frame-drop decision |
-| Object Detection/Classification | IMG → OD, OD → IMG | Pixel + (x, y, frame ID) out; modified pixel back | Overlay hook inside IMG-OUT; crop/scale parameters |
+| Digital Logic Control | CU → IMG | Async FIFO synchronizer (`pclk` → `clk_sys`) | Built and verified by the Control Unit, instantiated in IMG-CAP |
+| Digital Logic Control | CU → IMG | XCLK, `clk_pix`, `clk_disp` from the clock divider; `rst` | |
+| Digital Logic Control | IMG → CU, CU → IMG | Input tensor stream to the accelerator input buffer; `in_buf_free` in, `tensor_done` out | Defined in [resizer.md](resizer.md#signals); drives the frame-drop decision |
+| Digital Logic Optimization | IMG → DLO | Input tensor, unsigned 8-bit RGB | Quantization/zero-point handled downstream |
+| Object Detection/Classification | IMG → OD, OD → IMG | Frame as a video stream (`vid_in_*`); annotated stream back (`vid_out_*`) | Overlay sits inline inside IMG-OUT, fixed 4-cycle delay |
+| Object Detection/Classification | Loader → IMG | Configuration interface (`cfg_wr`, `cfg_addr`, `cfg_data`, `cfg_done`) | Crop/letterbox and scale settings for IMG-RSZ |
+| Top level | pins | Camera DVP + SCCB + XCLK + reset/PWDN, 4 TMDS pairs, `ovl_bypass` | To be added to the top-level port list |
 
 ### Verification
 - Every sub-module shall have a block-level testbench that compares its output bit-exactly against a software (Python) reference model, as required by the project deliverables.
@@ -175,12 +195,12 @@ Add a margin when these become limits; the bilinear datapath and FIFO control ar
 | ID | Decision | Options | Needed by |
 |----|----------|---------|-----------|
 | OD-1 | Camera and input PHY | (a) OV7670 DVP: cheapest, simplest, VGA only. (b) OV5640 DVP. (c) MIPI CSI-2 camera: a true serial input, but needs D-PHY-capable I/O or a resistor network, and adds much more complexity | Milestone 1 (board choice) |
-| OD-2 | Frame storage location | One 640×480 RGB565 frame is 4.9 Mbit and three are 14.7 Mbit, more on-chip memory than low- and mid-range FPGAs have. Multi-buffering needs external DDR/SDRAM *or* a reduced display resolution (320×240 = 1.2 Mbit per frame) | Milestone 1 (board choice) |
+| OD-2 | Frame storage size in BRAM | Storage is on-chip BRAM (decided). Three 640×480 RGB565 frames are 14.7 Mbit, more BRAM than low- and mid-range FPGAs have. Options: fewer frames, a smaller stored format (RGB444), or a reduced stored resolution (320×240 = 1.2 Mbit per frame) upscaled 2× on output | Milestone 1 (board choice) |
 | OD-3 | Box/frame alignment | (a) Draw boxes from frame N onto frame N+k (simple, visible lag). (b) Delay display by the inference latency so boxes align (needs more frame buffers) | Milestone 1, jointly with Object Detection |
-| OD-4 | Accelerator input resolution and layout | Resolution (e.g. 96², 160², 224², 416²), HWC vs CHW, and where the tensor is stored | Milestone 1, jointly with DLO and Memory Management |
-| OD-5 | Display standard | 640×480@60 baseline vs 1280×720@60 stretch; DVI-only vs HDMI | Milestone 1 |
+| OD-4 | Accelerator input resolution and layout | Resolution (e.g. 96², 160², 224², 416²), HWC vs CHW, and where the tensor is stored | Milestone 1, jointly with DLO and Digital Logic Control |
+| OD-5 | Display standard | 640×480@59.94 baseline vs 1280×720@60 stretch; DVI-only vs HDMI | Milestone 1 |
 
 ## Research Tasks (Phase 1)
-- **Component investigation:** compare candidate cameras on interface, resolution, cost, and documentation, and compare candidate FPGA boards on HDMI port, camera header, external RAM, and SerDes primitives. Outcome: close OD-1, OD-2, and OD-5.
+- **Component investigation:** compare candidate cameras on interface, resolution, cost, and documentation, and compare candidate FPGA boards on HDMI port, camera header, BRAM capacity, and SerDes primitives. Outcome: close OD-1, OD-2, and OD-5.
 - **Algorithm study:** compare nearest-neighbour, bilinear, and box-filter/area downscaling on accuracy impact (run the chosen network on each), logic/multiplier/memory cost, and latency. Outcome: the IMG-RSZ algorithm choice.
 - **Literature:** review AlAli et al. [3] and similar papers on FPGA image-processing pipelines, and the DVI 1.0 spec for TMDS encoding.
