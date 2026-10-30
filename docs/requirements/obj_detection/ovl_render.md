@@ -1,9 +1,9 @@
 # Overlay Renderer Requirements
 
 ## Input Pins
-- clk_inf: inference clock, used for writing results. Comes from clock source.
+- clk_sys: Comes from clock source.
 - clk_pix: pixel clock of the video output. Comes from clock source.
-- rst: active-high reset. Comes from control FSM.
+- rst: active-high reset. Comes from top level.
 - res_wr: result write enable. Comes from NMS unit.
 - res_idx: result entry index (16 entries). Comes from NMS unit.
 - res_data: result entry {valid, class, confidence, box}. Comes from NMS unit.
@@ -39,7 +39,6 @@
 - Character shapes shall be stored in a ROM in block RAM, since the font does not change between models.
 - Class names shall be stored in a RAM in block RAM, written through the configuration interface on clk_inf and read on clk_pix.
 - Configuration writes to addresses outside the class-name range shall be ignored.
-- Configuration shall only be written before video output starts, so the class-name RAM is never written while it is being drawn.
 - The overlay renderer shall draw directly on the incoming video, with no frame buffer.
 - The overlay renderer shall use the incoming sync signals for timing, so it works with any video resolution.
 - All video signals shall be delayed by a fixed 4 clk_pix cycles.

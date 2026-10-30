@@ -22,7 +22,6 @@ tensor → Box Decoder → NMS Unit → Overlay Renderer → video out
 * The module must use at most 4,000 flip-flops, 6,000 LUTs, 10 DSP slices and 6 BRAM18. See [Design Rationale](rationale.md) for the calculations.
 * All model-specific settings (grid sizes, anchors, number of classes, lookup tables and class names) shall be loaded at startup through a configuration interface, from the configuration image produced by the model compiler. Changing models shall not require re-synthesis.
 * The module shall not accept a tensor until all settings have been loaded (cfg_done is HI).
-* The configuration loader that writes the settings is outside this module.
 
 ## Box Decoder
 

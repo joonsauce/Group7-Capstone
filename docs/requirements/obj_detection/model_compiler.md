@@ -43,38 +43,6 @@ The model compiler is a software tool that runs once on a PC, before the model i
 | Grid stride | power of two, 8 to 64 |
 | Output value format | signed INT8 |
 
-## Configuration Map (object detection module)
-
-Each address holds one 16-bit value. Unused bits are 0.
-
-| Address (hex) | Setting | Used by |
-| --- | --- | --- |
-| 000 | Model input width, in pixels | Box decoder |
-| 001 | Model input height, in pixels | Box decoder |
-| 002 | Number of grids (1 to 3) | Box decoder |
-| 003 | Predictions per grid cell (1 to 3) | Box decoder |
-| 004 | Number of classes (1 to 128) | Box decoder |
-| 005 | Box size mode: 0 = size table × anchor, 1 = size table × stride, 2 = distribution | Box decoder |
-| 006 | Confidence mode: 0 = objectness × class, 1 = class only, 2 = softmax over classes | Box decoder |
-| 007 | Output mode: 0 = boxes, 1 = whole-frame classification | Box decoder |
-| 008 + 4g | Grid g width, in cells (g = 0, 1, 2) | Box decoder |
-| 009 + 4g | Grid g height, in cells | Box decoder |
-| 00A + 4g | Grid g stride, as log2 (3 to 6) | Box decoder |
-| 014 | Values per prediction (up to 255) | Box decoder |
-| 015 | Distribution bins per box edge (up to 16) | Box decoder |
-| 020 + 2a | Anchor a width, in pixels (a = 0 to 8) | Box decoder |
-| 021 + 2a | Anchor a height, in pixels | Box decoder |
-| 040 | Horizontal scale factor, model to screen (unsigned, 4 integer and 8 fraction bits) | NMS unit |
-| 041 | Vertical scale factor, model to screen (same format) | NMS unit |
-| 042 | Letterbox mode: rows of padding at the top of the model input. Crop mode: rows cut off the top of the screen | NMS unit |
-| 043 | Screen width, in pixels | NMS unit |
-| 044 | Screen height, in pixels | NMS unit |
-| 045 | Fit mode: 0 = letterbox, 1 = crop | NMS unit |
-| 100 to 1FF | Score table, 256 entries (usually sigmoid) | Box decoder |
-| 200 to 2FF | Size table, 256 entries (usually exponential) | Box decoder |
-| 300 to 3FF | Offset table, 256 entries (sigmoid, scaled sigmoid or plain value) | Box decoder |
-| 800 to FFF | Class names: address 800 + 16 × class + character, one ASCII character per entry | Overlay renderer |
-
 ## Stages
 1. One model end to end, with all settings loaded at startup from its configuration image.
 2. Several models in the supported family, each checked against the hardware limits, switched by loading a different configuration image.

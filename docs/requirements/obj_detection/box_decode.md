@@ -1,7 +1,7 @@
 # Box Decoder Requirements
 
 ## Input Pins
-- clk: inference clock. Comes from clock source.
+- clk_sys: Comes from clock source.
 - rst: active-high reset. Comes from control FSM.
 - conf_thr: confidence threshold. Comes from config.
 - tns_req: tensor value is valid. Comes from inference output buffer.
@@ -27,7 +27,7 @@
 - When rst asserts, cand_req shall be 0.
 - When rst asserts, cand_box, cand_score and cand_cls shall be 0.
 - When rst asserts, cand_end shall be 0.
-- When rst asserts, all configuration registers shall be cleared, and the settings shall be reloaded before the next tensor.
+- When rst asserts, all configuration registers shall be cleared. The lookup tables in block RAM are not cleared, but shall be treated as invalid until they are reloaded.
 
 ## Details
 - The box decoder shall accept one tensor value per clk cycle.

@@ -1,8 +1,8 @@
 # NMS Unit Requirements
 
 ## Input Pins
-- clk: inference clock (maximum 100 MHz). Comes from clock source.
-- rst: active-high reset. Comes from config.
+- clk_sys: inference clock. Comes from clock source.
+- rst: active-high reset. Comes from control FSM.
 - iou_thr: IoU threshold. Comes from config.
 - cand_req: candidate is valid. Comes from box decoder.
 - cand_box: candidate box corners {x_min, y_min, x_max, y_max}. Comes from box decoder.
