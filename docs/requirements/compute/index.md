@@ -29,6 +29,9 @@ This document describes the requirements for the compute block of the circuit.
 ## Activation Unit
 [Activation Unit Requirements Specifications](./activation_unit.md)
 
+## Interfacing with Object Detection
+The format of the output data is dynamic and is determined by the model and compiler. The output data will be passed to the Object Detection module to be decoded and processed.
+
 ## Resource Estimates
 | Block     | Flops                     | 64-bit Adders         | 16-bit Multipliers    | 64-bit Multipliers    |
 | ---       | ---                       | ---                   | ---                   | ---                   |
