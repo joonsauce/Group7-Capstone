@@ -1,6 +1,6 @@
 # I/O Image Processing Module Requirements
 
-This module moves image data between the outside world and the accelerator. It configures and captures frames from the camera, buffers them in on-chip BRAM, resizes a copy to the accelerator core's input resolution, and serializes the annotated video stream out to a display.
+This module moves image data between the outside world and the accelerator. It configures and captures frames from the camera, buffers a reduced 320×240 copy of each in on-chip BRAM for the display, resizes a copy to the accelerator core's input resolution, and serializes the annotated video stream out to a display.
 
 ## Key Terms
 - **SerDes**: Serializer/Deserializer
@@ -9,6 +9,7 @@ This module moves image data between the outside world and the accelerator. It c
 - **TMDS**: Transition-Minimized Differential Signalling. The physical layer used by DVI/HDMI (https://scienceinsights.org/what-is-tmds-the-signal-behind-hdmi-and-dvi/)
 - **CDC**: Clock Domain Crossing (https://anysilicon.com/clock-domain-crossing-cdc/)
 - **BRAM**: on-chip block RAM
+- **RGB332**: 8-bit pixel format with 3 bits red, 3 bits green and 2 bits blue
 - **Input tensor**: the resized frame in the layout the accelerator core consumes
 - **Frame**: one complete image. A *partial frame* is never a valid unit of transfer
 - **Video stream**: a frame sent one pixel per `clk_pix` cycle with HSYNC, VSYNC and data-enable (DE), as on a display cable
@@ -25,7 +26,7 @@ This module moves image data between the outside world and the accelerator. It c
 |----|------------|---------|--------------|
 | IMG-CFG | Camera Configuration | SCCB master and register ROM that bring the sensor up at reset | [cam_config.md](cam_config.md) |
 | IMG-CAP | Input Capture | Camera interface, deserialization, format conversion, CDC into `clk_sys` through the Control Unit's async FIFO | [input_capture.md](input_capture.md) |
-| IMG-FB  | Frame Buffer | Multi-buffered frame storage in BRAM that decouples camera rate from display rate | [frame_buffer.md](frame_buffer.md) |
+| IMG-FB  | Frame Buffer | Multi-buffered 320×240 RGB332 frame storage in BRAM (2× downscale on write, 2× upscale on read) that decouples camera rate from display rate | [frame_buffer.md](frame_buffer.md) |
 | IMG-RSZ | Image Resizer | Crop or letterbox, then scale to the accelerator input resolution, and emit the input tensor | [resizer.md](resizer.md) |
 | IMG-OUT | Video Output | Display timing, video stream to and from the overlay, TMDS encoding and output serializer | [video_output.md](video_output.md) |
 
@@ -53,6 +54,7 @@ Highlighted boxes are outside the I/O Image Processing module.
 These assumptions hold until the open decisions below are closed. Every number derived from them is marked so it can be updated in one place.
 
 - **Camera:** an OV7670 or OV5640-class sensor within the $20 budget, outputting 640×480 RGB565 at 30 fps over DVP.
+- **Stored frames:** 320×240 RGB332, three buffers (1.84 Mbit of BRAM), upscaled 2× to the 640×480 display (OD-2).
 - **Display:** any HDMI/DVI monitor that accepts 640×480 at 59.94 Hz (`clk_pix` = 25.175 MHz). IMG-OUT owns the display mode (OD-5); Object Detection's overlay follows whatever timing it receives, up to 74.25 MHz.
 - **Accelerator input:** W<sub>in</sub> × H<sub>in</sub> × 3 channels at 8 bits per channel. The exact resolution is TBD and depends on the network chosen.
 
@@ -61,7 +63,7 @@ These assumptions hold until the open decisions below are closed. Every number d
 ### Functional
 - The module shall configure the camera sensor automatically after reset, with no software processor involved.
 - The module shall capture complete frames from the camera and convert them to an internal RGB888 pixel format.
-- The module shall store frames in on-chip BRAM. Frames shall not use Memory Management or external DRAM.
+- The module shall store frames in on-chip BRAM at 320×240 RGB332, downscaled 2× from the captured frame and upscaled 2× for display. Frames shall not use Memory Management or external DRAM.
 - The module shall provide every captured frame to the Image Resizer. Frames the accelerator cannot accept shall be dropped whole, never truncated.
 - The module shall produce a continuous, standards-compliant video signal on the display output, including when no new camera frame or detection result is available.
 - The module shall give the Object Detection module each complete outgoing frame as a video stream (RGB888, HSYNC, VSYNC, DE), and shall display the annotated stream it returns.
@@ -100,8 +102,10 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 
 | Symbol | Meaning | Example |
 |--------|---------|---------|
-| W × H | Frame resolution (input, stored and displayed) | 640 × 480 |
-| b | Bits per stored pixel (RGB444 = 12, RGB565 = 16, RGB666 = 18, RGB888 = 24) | 16 or 24 |
+| W × H | Frame resolution (input and displayed) | 640 × 480 |
+| W<sub>s</sub> × H<sub>s</sub> | Stored frame resolution (W/2 × H/2) | 320 × 240 |
+| b | Bits per captured pixel (RGB565 = 16, RGB888 = 24) | 16 or 24 |
+| b<sub>s</sub> | Bits per stored pixel (RGB332 = 8, RGB444 = 12, RGB565 = 16) | 8 |
 | C, b<sub>c</sub> | Colour channels, bits per channel inside the pipeline | 3, 8 |
 | F<sub>in</sub> | Input frame rate | 30 fps |
 | f<sub>in</sub> | Input pixel rate (peak pixels/s within a line); `pclk` = 2 · f<sub>in</sub> | 12 MHz |
@@ -119,8 +123,9 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 
 | Quantity | Formula |
 |----------|---------|
-| Frame size | S = W · H · b bits |
+| Stored frame size | S = W<sub>s</sub> · H<sub>s</sub> · b<sub>s</sub> bits |
 | Frame storage (BRAM) | N<sub>buf</sub> · S |
+| Downscale line buffer (2×2 average) | W<sub>s</sub> · (b + C) bits |
 | Average input pixel rate | R<sub>in</sub> = W · H · F<sub>in</sub> |
 | Display pixel clock | f<sub>pix</sub> = H<sub>tot</sub> · V<sub>tot</sub> · F<sub>out</sub> |
 | FIFO depth | D = 2<sup>⌈log₂(L · W)⌉</sup> (power of two for Gray-code pointers) |
@@ -139,23 +144,24 @@ Usage is computed only from resolution, pixel format and clocks. No camera, FPGA
 - H<sub>tot</sub> ≥ W and V<sub>tot</sub> ≥ H; f<sub>pix</sub> = 800 × 525 × 59.94 = 25.175 MHz (VESA 640×480@60).
 - Serial clock = s · f<sub>pix</sub> = 251.75 MHz (125.875 MHz if both clock edges are used).
 
-#### Usage (worked example, 640 × 480)
+#### Usage (worked example, 640 × 480 captured, 320 × 240 RGB332 stored)
 
 | Quantity | RGB565 (b = 16) | RGB888 (b = 24) |
 |----------|-----------------|-----------------|
-| Frame size | 4,915,200 bits (614,400 B) | 7,372,800 bits (921,600 B) |
-| Frame storage (3 frames, BRAM) | 14.7 Mbit (1.84 MB) | 22.1 Mbit (2.76 MB) |
+| Stored frame size (320 × 240 RGB332) | 614,400 bits (76,800 B) | 614,400 bits (76,800 B) |
+| Frame storage (3 frames, BRAM) | 1.84 Mbit (230 KB) | 1.84 Mbit (230 KB) |
 | FIFO storage (1 FIFO × 1,024 entries, IMG-CAP) | 18,432 bits | 26,624 bits |
-| Line buffer | 15,360 bits | 15,360 bits |
+| Line buffer (IMG-RSZ) | 15,360 bits | 15,360 bits |
+| Downscale line buffer (IMG-FB) | 6,080 bits | 8,640 bits |
 | Camera config ROM (if used) | 4,096 bits | 4,096 bits |
-| **Buffer memory total** | **37,888 bits (37 Kbit)** | **46,080 bits (45 Kbit)** |
-| **Register bits** (see roll-up) | **~1,035** | **~1,050** |
+| **Buffer memory total** | **43,968 bits (43 Kbit)** | **54,720 bits (53 Kbit)** |
+| **Register bits** (see roll-up) | **~1,085** | **~1,109** |
 | Multipliers | 6 × (9 × 8 bit) | 6 × (9 × 8 bit) |
 | Multiply rate | ≤ 55.3 M/s average, ≤ 72 M/s peak | same |
 | Input tensor (224 × 224) | 1,204,224 bits (150,528 B), 36.1 Mbit/s at 30 fps | same |
 | Display output | 4 lanes × 251.75 Mbit/s = 1.007 Gbit/s | same |
 
-Frame storage is the only quantity in the Mbit range, roughly 390× the buffer memory. It decides how many frames, at what resolution and format, fit in the chosen board's BRAM (OD-2). Options are listed in [frame_buffer.md](frame_buffer.md#resource-budget).
+Frame storage is the only quantity in the Mbit range, roughly 42× the buffer memory. Storing 320×240 RGB332 instead of 640×480 RGB565 cuts it 8×, from 14.7 Mbit to 1.84 Mbit (OD-2). Other options are listed in [frame_buffer.md](frame_buffer.md#resource-budget).
 
 **Register bit roll-up** (datapath, counters and FIFO control only; control FSMs and handshake glue depend on implementation and are not counted):
 
@@ -163,10 +169,10 @@ Frame storage is the only quantity in the Mbit range, roughly 390× the buffer m
 |------------|--------|--------|-----------|
 | [IMG-CFG](cam_config.md) (if used) | 73 | 73 | Register table size, f<sub>sys</sub> |
 | [IMG-CAP](input_capture.md) | 217 | 233 | b, W, H, FIFO depth |
-| [IMG-FB](frame_buffer.md) | 106 | 106 | N<sub>buf</sub>, W, H |
+| [IMG-FB](frame_buffer.md) | 157 | 165 | N<sub>buf</sub>, W<sub>s</sub>, H<sub>s</sub>, b |
 | [IMG-RSZ](resizer.md) | 422 | 422 | C, b<sub>c</sub>, W<sub>c</sub> (works on internal RGB888) |
 | [IMG-OUT](video_output.md) | 216 | 216 | H<sub>tot</sub>, V<sub>tot</sub>, C, s |
-| **Total** | **1,034** | **1,050** | |
+| **Total** | **1,085** | **1,109** | |
 
 Add a margin when these become limits; the bilinear datapath and FIFO control are counted exactly, but control logic is not. Replace the numbers with post-synthesis results as RTL lands.
 
@@ -188,14 +194,14 @@ Add a margin when these become limits; the bilinear datapath and FIFO control ar
 
 ### Verification
 - Every sub-module shall have a block-level testbench that compares its output bit-exactly against a software (Python) reference model, as required by the project deliverables.
-- A shared Python reference pipeline shall cover image file → camera bytes → capture → resize → tensor. It shall be reusable as the stimulus/golden generator for the integrated design-level testbench.
+- A shared Python reference pipeline shall cover image file → camera bytes → capture → resize → tensor, and capture → 2× downscale → RGB332 → 2× upscale → display frame. It shall be reusable as the stimulus/golden generator for the integrated design-level testbench.
 - The module shall be demonstrated on the FPGA as a camera-to-display passthrough before integration with the accelerator.
 
 ## Open Decisions
 | ID | Decision | Options | Needed by |
 |----|----------|---------|-----------|
 | OD-1 | Camera and input PHY | (a) OV7670 DVP: cheapest, simplest, VGA only. (b) OV5640 DVP. (c) MIPI CSI-2 camera: a true serial input, but needs D-PHY-capable I/O or a resistor network, and adds much more complexity | Milestone 1 (board choice) |
-| OD-2 | Frame storage size in BRAM | Storage is on-chip BRAM (decided). Three 640×480 RGB565 frames are 14.7 Mbit, more BRAM than low- and mid-range FPGAs have. Options: fewer frames, a smaller stored format (RGB444), or a reduced stored resolution (320×240 = 1.2 Mbit per frame) upscaled 2× on output | Milestone 1 (board choice) |
+| OD-2 | Frame storage size in BRAM | Storage is on-chip BRAM (decided). Three 640×480 RGB565 frames are 14.7 Mbit, more BRAM than low- and mid-range FPGAs have. Baseline (decided): three 320×240 RGB332 frames (1.84 Mbit), downscaled 2× on write and upscaled 2× on output. Still to confirm: the chosen board's BRAM fits it, and RGB332 banding is acceptable (fallback: 320×240 RGB565, 3.7 Mbit) | Milestone 1 (board choice) |
 | OD-3 | Box/frame alignment | (a) Draw boxes from frame N onto frame N+k (simple, visible lag). (b) Delay display by the inference latency so boxes align (needs more frame buffers) | Milestone 1, jointly with Object Detection |
 | OD-4 | Accelerator input resolution and layout | Resolution (e.g. 96², 160², 224², 416²), HWC vs CHW, and where the tensor is stored | Milestone 1, jointly with DLO and Digital Logic Control |
 | OD-5 | Display standard | 640×480@59.94 baseline vs 1280×720@60 stretch; DVI-only vs HDMI | Milestone 1 |

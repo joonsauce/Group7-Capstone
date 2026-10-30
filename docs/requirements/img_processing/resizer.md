@@ -37,7 +37,7 @@ Crops or letterboxes, then scales, each captured frame to the accelerator's inpu
 - After `rst` is released, the next tensor shall start at the next start of frame.
 
 ## Resource Budget
-Parameters and rules are in the [parent](img_processing.md#resource-budget-parametric-no-hardware-assumed). The resizer works on the internal C × b<sub>c</sub> = 24-bit format, so its usage does not depend on the stored format b. Sized for **bilinear** scaling (the most expensive likely algorithm), separable, vertical first:
+Parameters and rules are in the [parent](img_processing.md#resource-budget-parametric-no-hardware-assumed). The resizer works on the internal C × b<sub>c</sub> = 24-bit format, so its usage does not depend on the captured format b or the stored format b<sub>s</sub>. Sized for **bilinear** scaling (the most expensive likely algorithm), separable, vertical first:
 1. `v = p_prev + β·(p_cur − p_prev)` → 1 multiply per channel.
 2. `out = v_prev + α·(v_cur − v_prev)` → 1 multiply per channel.
 
