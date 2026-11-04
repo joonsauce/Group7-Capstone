@@ -1,50 +1,43 @@
 ## 7. MAC Output Coordinator
 
-The MAC output coordinator collects MAC results from the cache controllers, one cache controller per MAC array column, and passes them to the buffer controller one at a time in column order. The buffer controller is the only module that writes to the output buffer; the cache controllers send results to the coordinator instead of to the output buffer. The coordinator tells the FSM when all results for one MAC request have been passed on.
+The MAC output coordinator collects the results of the model's last layer from the cache controllers, one cache controller per systolic array core, and passes them one at a time to the buffer controller. Results of other layers stay in the caches as inputs to the next layer and never reach the coordinator. Writing a result to the output buffer does not mean it leaves the device immediately; the buffer controller streams it to object detection when the box decoder accepts it.
 
 ### 7.1 Definitions
 
 | Term | Definition |
 |---|---|
-| Valid/ready handshake | A data transfer happens on a clk_sys rising edge when the sender's valid and the receiver's ready are both HI |
-| Column | One cache controller and the MAC array column it serves, numbered 0 to N−1 |
-| Round | One result transferred from each column, in order from column 0 to column N−1 |
+| Round pointer | Internal register selecting the core whose result the coordinator accepts next, from 0 to N_CORES − 1 |
+| Output register | Internal register holding one result until the buffer controller accepts it; it is either empty or full |
 
-### 7.2 Parameters
+N_CORES and RES_W are defined in section 2.
 
-| Name | Description | Value |
-|---|---|---|
-| N | Number of MAC array columns, equal to the number of cache controllers | TBD |
-| R_REQ | Number of results produced for one MAC request | TBD |
-
-Results are INT8 (8 bits), the output buffer word width agreed for the team.
-
-### 7.3 Interface
+### 7.2 Interface
 
 | Signal | Dir | Width | From / To | Description |
 |---|---|---|---|---|
-| clk_sys | in | 1 | FPGA oscillator | System clock |
-| rst | in | 1 | Pipeline control FSM (stage_rst) | Asynchronous reset |
-| mac_req | in | 1 | Pipeline control FSM | A MAC request is in progress |
-| mac_ack | out | 1 | Pipeline control FSM | All R_REQ results for this request have been passed on |
-| col_data | in | N × 8 | Cache controllers | One result from each column, 8 bits per column |
-| col_valid | in | N | Cache controllers | Bit i is HI when column i has a result to transfer |
-| col_ready | out | N | Cache controllers | Bit i is HI when the coordinator accepts column i's result |
-| res_data | out | 8 | Buffer controller | One result |
-| res_valid | out | 1 | Buffer controller | res_data holds a result to transfer |
+| clk | in | 1 | clk_sys | System clock |
+| rst | in | 1 | Pipeline control FSM (stage_rst) | Asynchronous active-high reset |
+| core_data | in | N_CORES × 64 | Cache controllers | One result from each core's cache controller |
+| core_valid | in | N_CORES | Cache controllers | Bit i is HI when core i's cache controller has a last-layer result to send |
+| core_ready | out | N_CORES | Cache controllers | Bit i is HI when the coordinator will accept core i's result on the next clk rising edge |
+| res_data | out | 64 (RES_W) | Buffer controller | The result in the output register |
+| res_valid | out | 1 | Buffer controller | The output register holds a result |
 | res_ready | in | 1 | Buffer controller | The buffer controller can accept a result |
 
-### 7.4 Requirements
+### 7.3 Requirements
 
 | ID | Requirement |
 |---|---|
-| MAC-01 | A result from column i shall be accepted on a clk_sys rising edge when col_valid[i] and col_ready[i] are both HI. |
-| MAC-02 | A result shall be transferred to the buffer controller on a clk_sys rising edge when res_valid and res_ready are both HI. |
-| MAC-03 | Results shall be accepted in rounds, from column 0 to column N−1. |
-| MAC-04 | At most one bit of col_ready shall be HI in any clk_sys cycle, and it shall be the bit of the next column in the current round. |
-| MAC-05 | Each accepted result shall be transferred to the buffer controller exactly once, in the order it was accepted. |
-| MAC-06 | While res_valid is HI and res_ready is LO, res_data and res_valid shall not change, and all bits of col_ready shall be LO. |
-| MAC-07 | R_REQ shall be a multiple of N. |
-| MAC-08 | When mac_req is HI and R_REQ results have been transferred for the current request, mac_ack shall be HI for 1 clk_sys cycle. |
-| MAC-09 | The R_REQ result count and the round shall restart from column 0 on the clk_sys edge where mac_req and mac_ack are both HI. |
-| MAC-10 | While rst is HI, res_data, res_valid, col_ready and mac_ack shall be 0. |
+| MAC-01 | core_ready[i] shall be HI when i equals the round pointer and the output register is empty, and LO otherwise. |
+| MAC-02 | When core_valid[i] and core_ready[i] are both HI on a clk rising edge, core_data[i] shall be stored in the output register, and the round pointer shall advance to the next core, wrapping from N_CORES − 1 to 0. |
+| MAC-03 | res_valid shall be HI while the output register is full, and LO while it is empty. |
+| MAC-04 | res_data shall equal the result stored in the output register. |
+| MAC-05 | When res_valid and res_ready are both HI on a clk rising edge, the output register shall become empty. |
+| MAC-06 | While rst is HI, the output register shall be empty, the round pointer shall be 0, and res_data, res_valid and core_ready shall be 0. |
+
+### 7.4 Design Rationale
+
+- **Only the last layer's results:** intermediate results are the next layer's inputs, so they stay in the caches. Only the final output tensor needs to go to the output buffer.
+- **Round-robin over cores:** taking one result from each core in turn keeps the results in a fixed, predictable order that object detection can rely on.
+- **Output register and valid/ready:** if the buffer controller cannot accept a result, the output register stays full, core_ready stays LO, and the cache controllers wait. Only this path pauses; the rest of the pipeline keeps running.
+- **One writer to the output buffer:** results reach the output buffer only through this coordinator and the buffer controller, not through the cache controllers directly.
