@@ -7,8 +7,7 @@ The control unit provides two reusable synchronizer blocks for signals that cros
 | Term | Definition |
 |---|---|
 | Synchronizer stage | One flip-flop in a series chain, clocked by clk_dst, that gives the previous flip-flop a full clk_dst cycle to settle |
-| MTBF | Mean Time Between Failures: the average time between synchronizer failures, where a failure is the output showing a value that has not settled to 0 or 1 |
-| ASYNC_REG | A Xilinx synthesis attribute placed on flip-flops to mark them as a synchronizer, so that Vivado places them next to each other and does not merge, duplicate or move them |
+| Synthesis constraint | An instruction to the synthesis tool that controls how it treats specific logic |
 | Instantiating module | The module that places a synchronizer block in its design and connects its ports |
 | Destination domain | The clock domain clocked by clk_dst |
 
@@ -16,9 +15,7 @@ The control unit provides two reusable synchronizer blocks for signals that cros
 
 | Name | Description | Value |
 |---|---|---|
-| N_SYNC | Number of synchronizer stages | TBD, at least 2 |
-| F_DST | Frequency of clk_dst | Set by the instantiating module |
-| MTBF_MIN | Minimum acceptable synchronizer MTBF | TBD |
+| N_SYNC | Number of synchronizer stages | 2 |
 
 ### 5.3 Signal Synchronizer Interface
 
@@ -35,8 +32,8 @@ The control unit provides two reusable synchronizer blocks for signals that cros
 |---|---|
 | SYN-01 | sync_in shall pass through N_SYNC flip-flops in series, all clocked by clk_dst, before driving sync_out. |
 | SYN-02 | N_SYNC shall be at least 2. |
-| SYN-03 | N_SYNC shall be chosen so that the synchronizer MTBF is at least MTBF_MIN, accounting for F_DST, how often sync_in changes, and the flip-flop settling time given in the FPGA datasheet. |
-| SYN-04 | The synchronizer flip-flops shall have the ASYNC_REG attribute. |
+| SYN-03 | N_SYNC shall be a parameter of the block, so that it can be increased without changing the design. |
+| SYN-04 | The synchronizer flip-flops shall have a synthesis constraint that stops the synthesis tool from merging, duplicating or moving them apart. |
 | SYN-05 | sync_in shall stay at each value for at least 2 clk_dst cycles before changing. |
 | SYN-06 | A change on sync_in shall appear on sync_out within N_SYNC + 1 clk_dst cycles. |
 | SYN-07 | While rst is HI, all signal synchronizer flip-flops and sync_out shall be 0. |
@@ -56,4 +53,4 @@ The control unit provides two reusable synchronizer blocks for signals that cros
 | RST-01 | Each clock domain that uses rst shall have exactly one reset synchronizer instance, and the flip-flops of that domain shall use its rst_dst as their reset. |
 | RST-02 | When rst goes HI, rst_dst shall go HI without waiting for a clk_dst edge. |
 | RST-03 | When rst goes LO, rst_dst shall go LO after N_SYNC clk_dst rising edges. |
-| RST-04 | The reset synchronizer flip-flops shall have the ASYNC_REG attribute. |
+| RST-04 | The reset synchronizer flip-flops shall have a synthesis constraint that stops the synthesis tool from merging, duplicating or moving them apart. |

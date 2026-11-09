@@ -1,4 +1,4 @@
-The control unit runs the accelerator. It reads the model's layer instructions from an instruction ROM built into the FPGA bitstream and, for each instruction, drives the control signals of the module that does the work. It also writes the last layer's results into the output buffer for object detection, and provides synchronizers for signals and resets that cross clock domains.
+The control unit runs the accelerator. It reads the model's layer instructions from an instruction memory and, for each layer, sends a compute request to memory management and compute, which load the weights and compute the layer in parallel. It also writes the last layer's results into the output buffer as they are computed, and provides synchronizers for signals and resets that cross clock domains.
 
 ## 1. Definitions
 
@@ -42,9 +42,9 @@ The control unit runs the accelerator. It reads the model's layer instructions f
 | Precision | The integer width a layer is computed in: INT4, INT8 or INT16, meaning signed 4-, 8- or 16-bit integers |
 | Result | One RES_W-bit value produced by a systolic array core |
 | Output tensor | The TNS_LEN results of the model's last layer for one frame |
-| Model compiler | The software tool that converts the trained model into the layer instructions, the file instructions.mem and the parameter TNS_LEN |
-| Layer instruction | A 16-bit word in the instruction ROM describing one operation for the FSM to carry out (section 6.3) |
-| Instruction ROM | Read-only memory inside the control unit holding the layer instructions, with contents built into the FPGA bitstream (section 6.4) |
+| Model compiler | The software tool that converts the trained model into the program of layer instructions and the parameters N_LAYERS and TNS_LEN |
+| Layer instruction | A 16-bit word in the instruction memory describing one operation for the FSM to carry out (section 6.3) |
+| Instruction memory | Memory inside the control unit holding the layer instructions (section 6.4) |
 
 ## 2. Parameters
 
@@ -65,12 +65,12 @@ Synchronizer parameters are defined in section 5 and FSM parameters in section 6
 |---|---|
 | Signal Synchronizer | Brings a single-bit signal from another clock domain into a destination clock domain |
 | Reset Synchronizer | Produces a reset for one clock domain that asserts immediately and releases on that domain's clock |
-| Pipeline Control FSM | Reads layer instructions from the instruction ROM and drives memory management, compute and the buffer controller |
-| Buffer Controller | The only writer to the output buffer; writes the last layer's results from the cache controllers in output tensor order |
+| Pipeline Control FSM | Reads layer instructions from the instruction memory and sends compute requests to memory management and compute |
+| Buffer Controller | The only writer to the output buffer; writes the last layer's results from the cache controllers in output tensor order as they are computed |
 
 Data path: camera → I/O image processing → input buffer → systolic array cores (weights loaded from DRAM into the caches by memory management, quantized by the QTU) → cache controllers (intermediate layers stay in the caches) → Buffer Controller → output buffer → object detection → display.
 
-Control path: instruction ROM (built into the bitstream) → FSM reads one instruction at a time → the FSM state for that instruction drives req/ack to memory management, compute or the buffer controller.
+Control path: instruction memory → FSM reads one instruction at a time → each COMPUTE instruction sends one request to both memory management and compute, which stream the layer's weights into the caches and compute the layer at the same time.
 
 ## 4. General Requirements
 
