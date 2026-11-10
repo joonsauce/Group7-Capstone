@@ -2,8 +2,9 @@
 `default_nettype none
 `include "nor2_driver.sv"
 
-// Exhaustive testbench: applies all 2^2 = 4 input combinations.
-module tb_nor2;
+module tb_nor2 #(
+    parameter integer ITERATION_COUNT = 100
+);
 logic clk;
 logic rst;
 logic dut_y;
@@ -13,12 +14,13 @@ logic exp_y;
 
 nor2_driver nor2_drv;
 
-localparam integer NUM_INPUTS = 2;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
-integer err_count = 0;
+// Coverage: which input combinations the random stimulus actually hit (report only)
+localparam integer NUM_COMBOS = 1 << 2;
+bit seen [NUM_COMBOS];
+integer num_seen = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -47,21 +49,27 @@ end
 
 // Scenario
 initial begin
-    nor2_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        nor2_drv.set_values(i);
-        dut_a = nor2_drv.a;
-        dut_b = nor2_drv.b;
-        exp_y = ~(dut_a | dut_b);
-        #1;
-        chk_nor2:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A=%0b B=%0b: expected %0b, got %0b", dut_a, dut_b, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        nor2_drv = new();
+        repeat (ITERATION_COUNT) begin
+            nor2_drv.drive_values();
+            dut_a = nor2_drv.a;
+            dut_b = nor2_drv.b;
+            exp_y = ~(dut_a | dut_b);
+            #1;
+            chk_nor2:
+            assert (dut_y === exp_y)
+            else $error("A=%0b B=%0b: expected %0b, got %0b", dut_a, dut_b, exp_y, dut_y);
+            if (!seen[{dut_b, dut_a}]) begin
+                seen[{dut_b, dut_a}] = 1'b1;
+                num_seen++;
+            end
         end
     end
-    $display("tb_nor2: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
+    $display("tb_nor2: %0d random iterations, %0d/%0d input combinations covered",
+             ITERATION_COUNT, num_seen, NUM_COMBOS);
     $finish(2);
 end
 

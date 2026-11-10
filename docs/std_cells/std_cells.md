@@ -17,6 +17,8 @@ Combined cells are purely structural, so their delay is the sum of the basic cel
 | `xor2` | `Y, A, B` | `A ^ B` |
 | `nand2` | `Y, A, B` | `~(A & B)` |
 | `mux2` | `Y, A0, A1, S` | `S ? A1 : A0` |
+| `nor2` | `Y, A, B` | `~(A \| B)` |
+| `xnor2` | `Y, A, B` | `~(A ^ B)` |
 
 The buffer is named `buf1` because `buf` is a reserved Verilog keyword (built-in gate primitive).
 
@@ -24,8 +26,6 @@ The buffer is named `buf1` because `buf` is a reserved Verilog keyword (built-in
 
 | cell | pins | function | built from |
 |------|------|----------|------------|
-| `nor2` | `Y, A, B` | `~(A \| B)` | `or2` + `inv` |
-| `xnor2` | `Y, A, B` | `~(A ^ B)` | `xor2` + `inv` |
 | `and3` | `Y, A, B, C` | `A & B & C` | 2x `and2` |
 | `and4` | `Y, A, B, C, D` | `A & B & C & D` | 3x `and2` (balanced tree) |
 | `or3` | `Y, A, B, C` | `A \| B \| C` | 2x `or2` |
@@ -44,6 +44,9 @@ Each cell has `tb/block_level/std_cells/tb_<cell>.sv`, a driver, a `.f` file and
 (see [tb_instructions](/docs/tb/tb_instructions.md)). To run all of them:
 
 ```bash
-source workspace_setup.sh
 bash scripts/block_level/std_cells/sim_all.sh
 ```
+
+The testbenches use random stimulus from each cell's driver (`ITERATION_COUNT` iterations).
+The new ones also print how many of the cell's input combinations the random run hit, e.g.
+`tb_mux8: 32768 random iterations, 2048/2048 input combinations covered`.

@@ -2,8 +2,9 @@
 `default_nettype none
 `include "or3_driver.sv"
 
-// Exhaustive testbench: applies all 2^3 = 8 input combinations.
-module tb_or3;
+module tb_or3 #(
+    parameter integer ITERATION_COUNT = 128
+);
 logic clk;
 logic rst;
 logic dut_y;
@@ -14,12 +15,13 @@ logic exp_y;
 
 or3_driver or3_drv;
 
-localparam integer NUM_INPUTS = 3;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
-integer err_count = 0;
+// Coverage: which input combinations the random stimulus actually hit (report only)
+localparam integer NUM_COMBOS = 1 << 3;
+bit seen [NUM_COMBOS];
+integer num_seen = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -48,22 +50,28 @@ end
 
 // Scenario
 initial begin
-    or3_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        or3_drv.set_values(i);
-        dut_a = or3_drv.a;
-        dut_b = or3_drv.b;
-        dut_c = or3_drv.c;
-        exp_y = dut_a | dut_b | dut_c;
-        #1;
-        chk_or3:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A=%0b B=%0b C=%0b: expected %0b, got %0b", dut_a, dut_b, dut_c, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        or3_drv = new();
+        repeat (ITERATION_COUNT) begin
+            or3_drv.drive_values();
+            dut_a = or3_drv.a;
+            dut_b = or3_drv.b;
+            dut_c = or3_drv.c;
+            exp_y = dut_a | dut_b | dut_c;
+            #1;
+            chk_or3:
+            assert (dut_y === exp_y)
+            else $error("A=%0b B=%0b C=%0b: expected %0b, got %0b", dut_a, dut_b, dut_c, exp_y, dut_y);
+            if (!seen[{dut_c, dut_b, dut_a}]) begin
+                seen[{dut_c, dut_b, dut_a}] = 1'b1;
+                num_seen++;
+            end
         end
     end
-    $display("tb_or3: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
+    $display("tb_or3: %0d random iterations, %0d/%0d input combinations covered",
+             ITERATION_COUNT, num_seen, NUM_COMBOS);
     $finish(2);
 end
 

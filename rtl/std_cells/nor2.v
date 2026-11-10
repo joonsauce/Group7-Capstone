@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
 
-// Combined cell: or2 + inv
 `celldefine
 module nor2 (
     Y,
@@ -14,18 +13,14 @@ module nor2 (
     input A;
     input B;
 
-    wire or_y;
+    supply1 VPWR;
+    supply0 VGND;
 
-    or2 #(.PROP_DELAY(PROP_DELAY)) u_or2 (
-        .Y(or_y),
-        .A(A),
-        .B(B)
-    );
-
-    inv #(.PROP_DELAY(PROP_DELAY)) u_inv (
-        .Y(Y),
-        .A(or_y)
-    );
+    `ifdef SIM_DELAY
+        assign #PROP_DELAY Y = (VGND == 0 && VPWR == 1) ? (~(A | B)) : 0;
+    `else
+        assign Y = (VGND == 0 && VPWR == 1) ? (~(A | B)) : 0;
+    `endif
 
 endmodule
 `endcelldefine

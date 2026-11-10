@@ -1,6 +1,5 @@
 `timescale 1ns / 1ps
 
-// Combined cell: xor2 + inv
 `celldefine
 module xnor2 (
     Y,
@@ -14,18 +13,14 @@ module xnor2 (
     input A;
     input B;
 
-    wire xor_y;
+    supply1 VPWR;
+    supply0 VGND;
 
-    xor2 #(.PROP_DELAY(PROP_DELAY)) u_xor2 (
-        .Y(xor_y),
-        .A(A),
-        .B(B)
-    );
-
-    inv #(.PROP_DELAY(PROP_DELAY)) u_inv (
-        .Y(Y),
-        .A(xor_y)
-    );
+    `ifdef SIM_DELAY
+        assign #PROP_DELAY Y = (VGND == 0 && VPWR == 1) ? (~(A ^ B)) : 0;
+    `else
+        assign Y = (VGND == 0 && VPWR == 1) ? (~(A ^ B)) : 0;
+    `endif
 
 endmodule
 `endcelldefine

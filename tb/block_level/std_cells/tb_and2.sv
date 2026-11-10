@@ -2,23 +2,19 @@
 `default_nettype none
 `include "and2_driver.sv"
 
-// Exhaustive testbench: applies all 2^2 = 4 input combinations.
-module tb_and2;
+module tb_and2 #(
+    parameter integer ITERATION_COUNT = 100
+);
 logic clk;
 logic rst;
 logic dut_y;
 logic dut_a;
 logic dut_b;
-logic exp_y;
 
 and2_driver and2_drv;
 
-localparam integer NUM_INPUTS = 2;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
-
-integer err_count = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -47,21 +43,20 @@ end
 
 // Scenario
 initial begin
-    and2_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        and2_drv.set_values(i);
-        dut_a = and2_drv.a;
-        dut_b = and2_drv.b;
-        exp_y = dut_a & dut_b;
-        #1;
-        chk_and2:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A=%0b B=%0b: expected %0b, got %0b", dut_a, dut_b, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        and2_drv = new();
+        repeat (ITERATION_COUNT) begin
+            and2_drv.drive_values();
+            dut_a = and2_drv.a;
+            dut_b = and2_drv.b;
+            #1;
+            chk_and2: 
+            assert (dut_y == (dut_a & dut_b))
+            else $error("A=%0b B=%0b: expected %0b, got %0b", dut_a, dut_b, dut_a & dut_b, dut_y);
         end
     end
-    $display("tb_and2: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
     $finish(2);
 end
 

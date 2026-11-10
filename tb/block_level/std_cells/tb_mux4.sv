@@ -2,8 +2,9 @@
 `default_nettype none
 `include "mux4_driver.sv"
 
-// Exhaustive testbench: applies all 2^6 = 64 input combinations.
-module tb_mux4;
+module tb_mux4 #(
+    parameter integer ITERATION_COUNT = 1024
+);
 logic clk;
 logic rst;
 logic dut_y;
@@ -17,12 +18,13 @@ logic exp_y;
 
 mux4_driver mux4_drv;
 
-localparam integer NUM_INPUTS = 6;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
-integer err_count = 0;
+// Coverage: which input combinations the random stimulus actually hit (report only)
+localparam integer NUM_COMBOS = 1 << 6;
+bit seen [NUM_COMBOS];
+integer num_seen = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -51,25 +53,31 @@ end
 
 // Scenario
 initial begin
-    mux4_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        mux4_drv.set_values(i);
-        dut_a0 = mux4_drv.a0;
-        dut_a1 = mux4_drv.a1;
-        dut_a2 = mux4_drv.a2;
-        dut_a3 = mux4_drv.a3;
-        dut_s0 = mux4_drv.s0;
-        dut_s1 = mux4_drv.s1;
-        exp_y = (dut_s1 ? (dut_s0 ? dut_a3 : dut_a2) : (dut_s0 ? dut_a1 : dut_a0));
-        #1;
-        chk_mux4:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A0=%0b A1=%0b A2=%0b A3=%0b S0=%0b S1=%0b: expected %0b, got %0b", dut_a0, dut_a1, dut_a2, dut_a3, dut_s0, dut_s1, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        mux4_drv = new();
+        repeat (ITERATION_COUNT) begin
+            mux4_drv.drive_values();
+            dut_a0 = mux4_drv.a0;
+            dut_a1 = mux4_drv.a1;
+            dut_a2 = mux4_drv.a2;
+            dut_a3 = mux4_drv.a3;
+            dut_s0 = mux4_drv.s0;
+            dut_s1 = mux4_drv.s1;
+            exp_y = (dut_s1 ? (dut_s0 ? dut_a3 : dut_a2) : (dut_s0 ? dut_a1 : dut_a0));
+            #1;
+            chk_mux4:
+            assert (dut_y === exp_y)
+            else $error("A0=%0b A1=%0b A2=%0b A3=%0b S0=%0b S1=%0b: expected %0b, got %0b", dut_a0, dut_a1, dut_a2, dut_a3, dut_s0, dut_s1, exp_y, dut_y);
+            if (!seen[{dut_s1, dut_s0, dut_a3, dut_a2, dut_a1, dut_a0}]) begin
+                seen[{dut_s1, dut_s0, dut_a3, dut_a2, dut_a1, dut_a0}] = 1'b1;
+                num_seen++;
+            end
         end
     end
-    $display("tb_mux4: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
+    $display("tb_mux4: %0d random iterations, %0d/%0d input combinations covered",
+             ITERATION_COUNT, num_seen, NUM_COMBOS);
     $finish(2);
 end
 

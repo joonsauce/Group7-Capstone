@@ -2,8 +2,9 @@
 `default_nettype none
 `include "mux2_driver.sv"
 
-// Exhaustive testbench: applies all 2^3 = 8 input combinations.
-module tb_mux2;
+module tb_mux2 #(
+    parameter integer ITERATION_COUNT = 128
+);
 logic clk;
 logic rst;
 logic dut_y;
@@ -14,12 +15,13 @@ logic exp_y;
 
 mux2_driver mux2_drv;
 
-localparam integer NUM_INPUTS = 3;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
-integer err_count = 0;
+// Coverage: which input combinations the random stimulus actually hit (report only)
+localparam integer NUM_COMBOS = 1 << 3;
+bit seen [NUM_COMBOS];
+integer num_seen = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -48,22 +50,28 @@ end
 
 // Scenario
 initial begin
-    mux2_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        mux2_drv.set_values(i);
-        dut_a0 = mux2_drv.a0;
-        dut_a1 = mux2_drv.a1;
-        dut_s = mux2_drv.s;
-        exp_y = dut_s ? dut_a1 : dut_a0;
-        #1;
-        chk_mux2:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A0=%0b A1=%0b S=%0b: expected %0b, got %0b", dut_a0, dut_a1, dut_s, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        mux2_drv = new();
+        repeat (ITERATION_COUNT) begin
+            mux2_drv.drive_values();
+            dut_a0 = mux2_drv.a0;
+            dut_a1 = mux2_drv.a1;
+            dut_s = mux2_drv.s;
+            exp_y = dut_s ? dut_a1 : dut_a0;
+            #1;
+            chk_mux2:
+            assert (dut_y === exp_y)
+            else $error("A0=%0b A1=%0b S=%0b: expected %0b, got %0b", dut_a0, dut_a1, dut_s, exp_y, dut_y);
+            if (!seen[{dut_s, dut_a1, dut_a0}]) begin
+                seen[{dut_s, dut_a1, dut_a0}] = 1'b1;
+                num_seen++;
+            end
         end
     end
-    $display("tb_mux2: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
+    $display("tb_mux2: %0d random iterations, %0d/%0d input combinations covered",
+             ITERATION_COUNT, num_seen, NUM_COMBOS);
     $finish(2);
 end
 

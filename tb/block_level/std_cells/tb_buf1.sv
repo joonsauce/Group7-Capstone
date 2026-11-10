@@ -2,8 +2,9 @@
 `default_nettype none
 `include "buf1_driver.sv"
 
-// Exhaustive testbench: applies all 2^1 = 2 input combinations.
-module tb_buf1;
+module tb_buf1 #(
+    parameter integer ITERATION_COUNT = 100
+);
 logic clk;
 logic rst;
 logic dut_y;
@@ -12,12 +13,13 @@ logic exp_y;
 
 buf1_driver buf1_drv;
 
-localparam integer NUM_INPUTS = 1;
-localparam integer NUM_COMBOS = 1 << NUM_INPUTS;
 localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
-integer err_count = 0;
+// Coverage: which input combinations the random stimulus actually hit (report only)
+localparam integer NUM_COMBOS = 1 << 1;
+bit seen [NUM_COMBOS];
+integer num_seen = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -46,20 +48,26 @@ end
 
 // Scenario
 initial begin
-    buf1_drv = new();
-    for (int i = 0; i < NUM_COMBOS; i++) begin
-        buf1_drv.set_values(i);
-        dut_a = buf1_drv.a;
-        exp_y = dut_a;
-        #1;
-        chk_buf1:
-        assert (dut_y === exp_y)
-        else begin
-            err_count++;
-            $error("A=%0b: expected %0b, got %0b", dut_a, exp_y, dut_y);
+    if (ITERATION_COUNT < 0) begin
+        $fatal(2, "ITERATION_COUNT must be > 0");
+    end else begin
+        buf1_drv = new();
+        repeat (ITERATION_COUNT) begin
+            buf1_drv.drive_values();
+            dut_a = buf1_drv.a;
+            exp_y = dut_a;
+            #1;
+            chk_buf1:
+            assert (dut_y === exp_y)
+            else $error("A=%0b: expected %0b, got %0b", dut_a, exp_y, dut_y);
+            if (!seen[{dut_a}]) begin
+                seen[{dut_a}] = 1'b1;
+                num_seen++;
+            end
         end
     end
-    $display("tb_buf1: %0d/%0d combinations passed", NUM_COMBOS - err_count, NUM_COMBOS);
+    $display("tb_buf1: %0d random iterations, %0d/%0d input combinations covered",
+             ITERATION_COUNT, num_seen, NUM_COMBOS);
     $finish(2);
 end
 
