@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs every std cell sim in this directory and prints a PASS/FAIL summary.
-# Usage: bash scripts/block_level/std_cells/sim_all.sh
+# Usage: ./scripts/block_level/std_cells/sim_all.sh
 
 # Derive REPO_ROOT from this script's location so it works from any shell (zsh included).
 export REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

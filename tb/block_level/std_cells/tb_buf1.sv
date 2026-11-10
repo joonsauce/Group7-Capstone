@@ -17,7 +17,7 @@ localparam time TIMEOUT = 300000;
 localparam CLK_PERIOD = 5;
 
 // Coverage: which input combinations the random stimulus actually hit (report only)
-localparam integer NUM_COMBOS = 1 << 1;
+localparam integer NUM_COMBOS = 2;  // 2^1 for 1 input
 bit seen [NUM_COMBOS];
 integer num_seen = 0;
 

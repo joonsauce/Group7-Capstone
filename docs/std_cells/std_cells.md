@@ -44,7 +44,7 @@ Each cell has `tb/block_level/std_cells/tb_<cell>.sv`, a driver, a `.f` file and
 (see [tb_instructions](/docs/tb/tb_instructions.md)). To run all of them:
 
 ```bash
-bash scripts/block_level/std_cells/sim_all.sh
+./scripts/block_level/std_cells/sim_all.sh
 ```
 
 The testbenches use random stimulus from each cell's driver (`ITERATION_COUNT` iterations).
