@@ -30,7 +30,7 @@ The control unit runs the accelerator. It reads the model's layer instructions f
 | Inference stage | A module on the inference path that the FSM controls or resets: memory management, compute, the cache controllers and the buffer controller |
 | DRAM | Off-chip memory that holds the model's weights |
 | Input buffer | Memory where I/O image processing writes the input tensor of a frame |
-| Output buffer | Memory where the buffer controller writes the output tensor of a frame (section 7) |
+| Output buffer | First-in first-out memory (FIFO) where the buffer controller writes the output tensor of a frame and object detection reads it (section 7) |
 
 **Model and data**
 
@@ -38,12 +38,11 @@ The control unit runs the accelerator. It reads the model's layer instructions f
 |---|---|
 | Frame | One camera image |
 | Input tensor | One frame after resizing, stored in the input buffer as the input to the model's first layer |
-| Layer number | The position of a model layer, starting at 0 for the first layer, assigned by the model compiler |
 | Precision | The integer width a layer is computed in: INT4, INT8 or INT16, meaning signed 4-, 8- or 16-bit integers |
 | Result | One RES_W-bit value produced by a systolic array core |
-| Output tensor | The TNS_LEN results of the model's last layer for one frame |
-| Model compiler | The software tool that converts the trained model into the program of layer instructions and the parameters N_LAYERS and TNS_LEN |
-| Layer instruction | A 16-bit word in the instruction memory describing one operation for the FSM to carry out (section 6.3) |
+| Output tensor | The results of the model's last layer for one frame |
+| Model compiler | The software tool that converts the trained model into the program of layer instructions and gives each layer's weights their own block in DRAM |
+| Layer instruction | An 8-bit word in the instruction memory describing one layer: its type, precision and settings (section 6.3) |
 | Instruction memory | Memory inside the control unit holding the layer instructions (section 6.4) |
 
 ## 2. Parameters
@@ -54,8 +53,6 @@ Values are TBD and will be set with the team. Requirements refer to these names 
 |---|---|---|
 | N_CORES | Number of systolic array cores, equal to the number of cache controllers | TBD |
 | RES_W | Width of one result in bits | 64 |
-| B | Output buffer address width in bits | TBD |
-| TNS_LEN | Number of results in the output tensor of one frame, set by the model compiler | TBD |
 
 Synchronizer parameters are defined in section 5 and FSM parameters in section 6.
 
@@ -66,11 +63,11 @@ Synchronizer parameters are defined in section 5 and FSM parameters in section 6
 | Signal Synchronizer | Brings a single-bit signal from another clock domain into a destination clock domain |
 | Reset Synchronizer | Produces a reset for one clock domain that asserts immediately and releases on that domain's clock |
 | Pipeline Control FSM | Reads layer instructions from the instruction memory and sends compute requests to memory management and compute |
-| Buffer Controller | The only writer to the output buffer; writes the last layer's results from the cache controllers in output tensor order as they are computed |
+| Buffer Controller | The only writer to the output buffer; writes the last layer's results from the cache controllers in a fixed order as they are computed |
 
 Data path: camera → I/O image processing → input buffer → systolic array cores (weights loaded from DRAM into the caches by memory management, quantized by the QTU) → cache controllers (intermediate layers stay in the caches) → Buffer Controller → output buffer → object detection → display.
 
-Control path: instruction memory → FSM reads one instruction at a time → each COMPUTE instruction sends one request to both memory management and compute, which stream the layer's weights into the caches and compute the layer at the same time.
+Control path: instruction memory → FSM reads one instruction at a time → each layer instruction sends one request to both memory management and compute; memory management finds the layer's weights in DRAM itself and streams them while compute runs the layer.
 
 ## 4. General Requirements
 
