@@ -34,7 +34,7 @@
 - For each prediction, the box decoder shall output a box, a confidence score and the most likely class.
 - The box decoder shall support the decoding modes below, selected through the configuration interface, so the same hardware can run different model families.
 - The anchor-based YOLO mode shall be built and tested first; the other modes shall be added after it.
-- Nonlinear functions shall be implemented as three 256-entry lookup tables stored in block RAM: an offset table, a size table and a score table. Their contents are written at startup, so each model can use its own functions.
+- Nonlinear functions shall be implemented as three 256-entry lookup tables stored in block RAM: an offset table, a size table and a score table. Their contents are written at startup, so each model can use its own functions. See Selected Approach.
 - Softmax shall be computed with the size table (exponential), an accumulator and a divider, and shall be shared by the distribution and classification modes.
 - In classification mode, the box decoder shall output one candidate per tensor, covering the whole model input, with the best class and its confidence.
 - The decoding mode, values per prediction, model input size, grid sizes, strides, predictions per cell, anchor sizes, number of classes and all three lookup tables shall be written through cfg_wr, cfg_addr and cfg_data, at the addresses in the configuration map.
@@ -55,3 +55,30 @@
 | Classification | whole frame | whole frame | softmax over classes | MobileNet, ResNet |
 
 Differences that only change a nonlinear function (for example, YOLOv5's (2 × sigmoid)² box sizes, or YOLOX's unscaled offsets) are handled by loading different table contents, with no extra hardware.
+
+## Selected Approach
+
+**Lookup table [1].** The sigmoid, exponential and offset functions are read from tables that the model compiler fills at startup.
+
+- A lookup takes one clock cycle.
+- The compiler folds dequantization into the same table, so no separate multiplier is needed.
+- Switching models only means loading different table contents, so any function a model uses is supported.
+- The cost is block RAM, which grows with the precision of the tensor values.
+
+## Implementation
+
+The box decoder is built as six blocks, in the order the data passes through them.
+
+1. **Input interface.** Accepts tensor values with the tns_req / tns_ack handshake. The order of the values only has to be fixed and known, and is agreed with the compute module.
+2. **Tensor buffer.** Writes each output tensor into block RAM as it arrives, with one region per output head.
+3. **Read address generator.** Once a tensor is complete, walks it by head, row, column and prediction, and reads all the values of one prediction together: box values, objectness, class scores and, in distribution mode, every bin. Grid sizes, strides and the base address of each head come from configuration.
+4. **Lookup tables.** The offset, size and score tables in block RAM, written at startup. Each lookup takes one clock cycle.
+5. **Mode datapath.** One of the decoding modes, selected by configuration. It adds the cell position, multiplies by the stride or anchor, and multiplies objectness by class score. The softmax unit (size table, accumulator and divider) is shared by the distribution and classification modes.
+6. **Score threshold and candidate buffer.** Discards predictions below conf_thr and holds the rest in a FIFO for the NMS unit, ending each tensor with cand_end.
+
+- Buffering the tensor adds block RAM and latency, but it lets the decoder read values in the order it needs and gives the distribution mode all of a box's bins together.
+- The blocks shall be built in this order, each with its own testbench, using the model compiler's reference outputs as test inputs.
+
+## References
+
+[1] M. T. Tommiska, "Efficient digital implementation of the sigmoid function for reprogrammable logic," *IEE Proc. Comput. Digit. Tech.*, vol. 150, no. 6, pp. 403–411, Nov. 2003.

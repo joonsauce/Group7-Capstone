@@ -33,6 +33,7 @@
 
 ## Details
 - The NMS unit shall store up to 16 candidates, keeping the highest-scoring ones.
+- Candidates shall be sorted as they arrive, using an insertion-based top-K sorter: each new candidate is compared with every stored entry and inserted in descending score order, and the lowest-scoring entry is dropped when the list is full. See Selected Approach.
 - After cand_end, the NMS unit shall remove any box that overlaps a higher-scoring box of the same class by more than iou_thr.
 - iou_thr shall be sampled at cand_end and held until res_commit.
 - Kept boxes shall be scaled from model coordinates to screen coordinates before being written, using the scale factors, letterbox padding and screen size written through the configuration interface.
@@ -44,3 +45,29 @@
 - Results shall be written in descending score order, and unused entries shall be cleared.
 - The NMS unit shall finish within 300 clock cycles after cand_end, not counting time spent waiting for res_free.
 - res_commit shall pulse once after the last result is written.
+
+## Selected Approach
+
+**Insertion top-K sorter [1].** Each stored entry has its own comparator. A new candidate is compared with every entry at once and inserted in score order, and the lowest entry drops off the end.
+
+- It sorts while the box decoder is still producing candidates, so the list is already sorted at cand_end.
+- When more candidates arrive than there are entries, the highest-scoring ones are kept with no extra logic.
+- It is simple to design and verify.
+- The cost is scalability: every new candidate is sent to all entries at once, which limits timing if the number of entries grows. This is acceptable at 16 entries.
+
+## Implementation
+
+The NMS unit is built as five blocks.
+
+1. **Top-K sorter.** 16 entries, each holding a box, score and class with its own score comparator. A new candidate is compared with all entries in the same clock cycle. Entries with a lower score shift down by one, the candidate takes the freed position, and the last entry is dropped.
+2. **IoU unit.** Calculates the intersection and union areas of two boxes. To avoid a divider, it compares intersection × 256 with iou_thr × union.
+3. **Suppression engine.** After cand_end, steps through the sorted list from the highest score down. Each box is compared with every kept box of the same class that scores higher, and is removed if the IoU unit reports an overlap above iou_thr.
+4. **Coordinate scaling.** Converts each kept box from model coordinates to screen coordinates, using the scale factors, padding and fit mode from configuration.
+5. **Result writer.** Writes the kept boxes to the overlay renderer in descending score order when res_free is HI, clears unused entries, and pulses res_commit.
+
+- With 16 entries, the suppression engine makes at most 120 box comparisons per tensor, which fits within the 300 clock cycle limit.
+- The blocks shall be built in this order, each with its own testbench, using the model compiler's reference outputs as test inputs.
+
+## References
+
+[1] C. E. Leiserson, "Systolic priority queues," in *Proc. Caltech Conf. Very Large Scale Integr.*, Pasadena, CA, USA, Jan. 1979.

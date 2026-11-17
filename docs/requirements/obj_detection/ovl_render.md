@@ -40,7 +40,35 @@
 - Class names shall be stored in a RAM in block RAM, written through the configuration interface on clk_inf and read on clk_pix.
 - Configuration writes to addresses outside the class-name range shall be ignored.
 - The overlay renderer shall draw directly on the incoming video, with no frame buffer.
+- Box outlines shall be drawn with per-pixel comparators: the current pixel position is compared with the edges of each of the 16 stored boxes. See Selected Approach.
 - The overlay renderer shall use the incoming sync signals for timing, so it works with any video resolution.
 - All video signals shall be delayed by a fixed 4 clk_pix cycles.
 - Pixels outside the visible area (vid_in_de = 0) shall pass through unchanged.
 - In classification mode, the single result covers the whole frame, so its label shall be drawn inside the top-left corner of the frame.
+
+## Selected Approach
+
+**Per-pixel comparators [1].** For every pixel, the current position is compared with the edges of each stored box, and the pixel is replaced with the box colour if it lies on an outline.
+
+- It needs no frame memory, because pixels are processed as they stream past.
+- It adds only a fixed pipeline delay.
+- It is simple to design and verify.
+- The cost is one set of comparators per box, which stays small with at most 16 boxes.
+
+## Implementation
+
+The overlay renderer is built as six blocks.
+
+1. **Result tables.** Two tables of 16 results. The NMS unit writes one on clk_sys while the other is read for drawing on clk_pix.
+2. **Frame sync.** After res_commit, the tables swap at the next vertical sync, so the swap never happens in the middle of a frame. res_free is LO between res_commit and the swap.
+3. **Position counters.** Count the current pixel column and row from vid_in_hs, vid_in_vs and vid_in_de.
+4. **Box comparators.** One set of comparators per stored box. A pixel is on a box outline if it lies on one of the box's four edges, within the outline thickness. If several boxes match, the highest-scoring one is drawn.
+5. **Label renderer.** For each box, finds which character cell the pixel is in, reads the character from the class-name RAM or the confidence digits, and reads that character's pixels from the font ROM.
+6. **Output stage.** Chooses between the label pixel, the box colour and the incoming video pixel, and delays the sync signals to match, giving the fixed 4 clk_pix cycle delay.
+
+- Signals that cross between clk_sys and clk_pix (res_commit and the table swap) shall be synchronized.
+- The blocks shall be built in this order, each with its own testbench.
+
+## References
+
+[1] K. T. Gribbon, D. G. Bailey, and C. T. Johnston, "Design patterns for image processing algorithm development on FPGAs," in *Proc. IEEE Region 10 Conf. (TENCON)*, Melbourne, Australia, Nov. 2005.
