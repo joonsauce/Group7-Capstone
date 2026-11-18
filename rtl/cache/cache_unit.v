@@ -26,10 +26,10 @@ module cache_unit #(
         else begin
             for (int p = 0; p < PORT_COUNT; p++) begin
                 if (rd_en[p]) begin
-                    data_out[p] <= mem[addr];
+                    data_out[p] <= mem[addr[p]];
                 end
                 else if (wr_en[p]) begin
-                    mem[addr] <= data_in[p];
+                    mem[addr[p]] <= data_in[p];
                 end
                 else begin
                     data_out[p] <= 0;
