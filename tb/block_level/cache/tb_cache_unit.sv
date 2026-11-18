@@ -5,7 +5,6 @@ module tb_cache_unit #(
     parameter integer ITERATION_COUNT = 100,
     parameter integer REGISTER_WIDTH = 64,
     parameter integer REGISTER_COUNT = 64,
-    parameter integer PORT_COUNT = 2
 );
     // need to `include AFTER parameter declarations
     `include "cache_unit_driver.sv"
@@ -17,12 +16,12 @@ module tb_cache_unit #(
     int error_count = 0;
 
     logic clk = 1'b0;
-    logic [PORT_COUNT-1:0] dut_wr_en = 0;
-    logic [PORT_COUNT-1:0] dut_rd_en = 0;
+    logic [1:0] dut_wr_en = 0;
+    logic [1:0] dut_rd_en = 0;
     
-    logic [PORT_COUNT-1:0] [$clog2(REGISTER_COUNT)-1:0] dut_addr = '0;
-    logic [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] dut_data_in = '0;
-    wire [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] dut_data_out;
+    logic [1:0] [$clog2(REGISTER_COUNT)-1:0] dut_addr = '0;
+    logic [1:0] [REGISTER_WIDTH-1:0] dut_data_in = '0;
+    wire [1:0] [REGISTER_WIDTH-1:0] dut_data_out;
 
     logic [REGISTER_WIDTH-1:0] reference_mem [0:REGISTER_COUNT-1];
     cache_unit_driver cache_drv;
@@ -65,8 +64,8 @@ module tb_cache_unit #(
         if (ITERATION_COUNT <= 0) begin
             $fatal(1, "ITERATION_COUNT must be > 0");
         end
-        if (REGISTER_WIDTH <= 0 || REGISTER_COUNT <= 0 || PORT_COUNT <= 0) begin
-            $fatal(1, "REGISTER_WIDTH, REGISTER_COUNT, and PORT_COUNT must be > 0");
+        if (REGISTER_WIDTH <= 0 || REGISTER_COUNT <= 0) begin
+            $fatal(1, "REGISTER_WIDTH and REGISTER_COUNT must be > 0");
         end
 
         cache_drv = new();
@@ -82,7 +81,7 @@ module tb_cache_unit #(
             dut_rd_en[0] = 0;
             dut_addr[0] = addr_0;
             dut_data_in[0] = 0;
-            for (int i = 1; i < PORT_COUNT; i++) begin
+            for (int i = 1; i < 2; i++) begin
                 dut_wr_en[i] = 0;
                 dut_rd_en[i] = 0;
                 dut_addr[i] = 0;
@@ -114,14 +113,14 @@ module tb_cache_unit #(
                 dut_addr = cache_drv.addr;
                 dut_data_in = cache_drv.data;
 
-                for (int p = 0; p < PORT_COUNT; p++) begin
+                for (int p = 0; p < 2; p++) begin
                     if (dut_wr_en[p] == 1 && dut_rd_en[p] == 0) begin
                         reference_mem[dut_addr[p]] = dut_data_in[p];
                     end
                 end
                 wait(clk == 1);
                 #0.1;
-                for (int p = 0; p < PORT_COUNT; p++) begin
+                for (int p = 0; p < 2; p++) begin
                     if (dut_rd_en[p] == 1) begin
                         assert(reference_mem[dut_addr[p]] == dut_data_out[p])
                         else begin
@@ -146,7 +145,6 @@ module tb_cache_unit #(
     cache_unit #(
         .REGISTER_WIDTH(REGISTER_WIDTH),
         .REGISTER_COUNT(REGISTER_COUNT),
-        .PORT_COUNT(PORT_COUNT)
     ) dut (
         .clk(clk),
         .wr_en(dut_wr_en),
