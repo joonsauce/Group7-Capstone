@@ -1,6 +1,6 @@
 module cache_unit #(
     parameter REGISTER_WIDTH=64,
-    parameter REGISTER_COUNT=64,
+    parameter REGISTER_COUNT=64
 ) (
     input clk,
     input [1:0] wr_en,

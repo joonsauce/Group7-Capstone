@@ -4,7 +4,7 @@
 module tb_cache_unit #(
     parameter integer ITERATION_COUNT = 100,
     parameter integer REGISTER_WIDTH = 64,
-    parameter integer REGISTER_COUNT = 64,
+    parameter integer REGISTER_COUNT = 64
 );
     // need to `include AFTER parameter declarations
     `include "cache_unit_driver.sv"
@@ -144,7 +144,7 @@ module tb_cache_unit #(
     // DUT instantiation
     cache_unit #(
         .REGISTER_WIDTH(REGISTER_WIDTH),
-        .REGISTER_COUNT(REGISTER_COUNT),
+        .REGISTER_COUNT(REGISTER_COUNT)
     ) dut (
         .clk(clk),
         .wr_en(dut_wr_en),
