@@ -1,18 +1,19 @@
 class cache_unit_driver;
     bit [PORT_COUNT-1:0] wr_en;
     bit [PORT_COUNT-1:0] rd_en;
-    bit [PORT_COUNT*REGISTER_COUNT-1:0] addr;
+    bit [PORT_COUNT*$clog2(REGISTER_COUNT)-1:0] addr;
     bit [PORT_COUNT*REGISTER_WIDTH-1:0] data;
 
     function void drive_values();
         bit [PORT_COUNT-1:0] next_wr_en;
         bit [PORT_COUNT-1:0] next_rd_en;
-        bit [PORT_COUNT-1:0] [REGISTER_COUNT-1:0] next_addr;
+        bit [PORT_COUNT-1:0] [$clog2(REGISTER_COUNT)-1:0] next_addr;
         bit [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] next_data;
 
         for (int i = 0; i < PORT_COUNT; i++) begin
             next_addr[i] = $urandom_range(0, REGISTER_COUNT - 1);
-            next_data[i] = $urandom_range(0, REGISTER_WIDTH - 1);
+            // Support up to 64-bit randomization
+            next_data[i] = {$urandom_range(0, 32'hFFFFFFFF), $urandom_range(0, 32'hFFFFFFFF)};
 
             // if both wr_en & rd_en high, expected result is a READ
             next_wr_en[i] = $urandom_range(0, 1);

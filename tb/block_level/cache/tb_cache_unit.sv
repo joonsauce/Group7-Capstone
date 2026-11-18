@@ -17,16 +17,19 @@ module tb_cache_unit #(
     int error_count = 0;
 
     logic clk = 1'b0;
-    logic rst = 1'b0;
     logic [PORT_COUNT-1:0] dut_wr_en = 0;
     logic [PORT_COUNT-1:0] dut_rd_en = 0;
     
-    logic [PORT_COUNT-1:0] [REGISTER_COUNT-1:0] dut_addr = '0;
+    logic [PORT_COUNT-1:0] [$clog2(REGISTER_COUNT)-1:0] dut_addr = '0;
     logic [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] dut_data_in = '0;
     wire [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] dut_data_out;
 
     logic [REGISTER_WIDTH-1:0] reference_mem [0:REGISTER_COUNT-1];
     cache_unit_driver cache_drv;
+
+    // Simulate cache controller logic
+    logic [REGISTER_COUNT-1:0] valid_bits = 0;
+    int addr_0 = 0;
 
 // File dump settings
 `ifdef WAVE_DUMP
@@ -73,11 +76,23 @@ module tb_cache_unit #(
             reference_mem[i] = 0;
         end
 
-        // Reset DUT cache
-        rst = 1'b1;
-        #10;
-        rst = 1'b0;
-        #1;
+        // Initialize DUT cache with ALL 0s
+        repeat (REGISTER_COUNT) begin
+            dut_wr_en[0] = 1;
+            dut_rd_en[0] = 0;
+            dut_addr[0] = addr_0;
+            dut_data_in[0] = 0;
+            for (int i = 1; i < PORT_COUNT; i++) begin
+                dut_wr_en[i] = 0;
+                dut_rd_en[i] = 0;
+                dut_addr[i] = 0;
+                dut_data_in[i] = 0;
+            end
+
+            @(posedge clk);
+            @(negedge clk);
+            addr_0++;
+        end
 
         // Check DUT cache all 0
         for (int i = 0; i < REGISTER_COUNT; i++) begin
@@ -89,24 +104,6 @@ module tb_cache_unit #(
         end
 
         repeat (ITERATION_COUNT) begin
-            // Randomly reset memory
-            if ($urandom_range(0, 20) == 0) begin
-                $display("Resetting memory at time %0tns!", $time);
-                rst = 1'b1;
-                #5;
-                rst = 1'b0;
-                #1;
-
-                for (int i = 0; i < REGISTER_COUNT; i++) begin
-                    reference_mem[i] = 0;
-                    assert(dut.mem[i] == 0)
-                    else begin
-                        error_count = error_count + 1;
-                        $error("addr=%0b: expected %0b, got %0b", i, 1'b0, dut.mem[i]);
-                    end
-                end
-            end
-
             // Choose random address + contents to WRITE to cache
             repeat(100) begin
                 // Change values on negedge to guarantee dut values available at posedge
@@ -152,7 +149,6 @@ module tb_cache_unit #(
         .PORT_COUNT(PORT_COUNT)
     ) dut (
         .clk(clk),
-        .rst(rst),
         .wr_en(dut_wr_en),
         .rd_en(dut_rd_en),
         .addr(dut_addr),

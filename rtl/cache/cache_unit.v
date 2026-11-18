@@ -11,7 +11,7 @@ module cache_unit #(
     output reg [PORT_COUNT-1:0] [REGISTER_WIDTH-1:0] data_out
 );
 
-    reg [REGISTER_WIDTH-1:0] mem [0:$clog2(REGISTER_COUNT)-1];
+    reg [REGISTER_WIDTH-1:0] mem [0:REGISTER_COUNT-1];
 
     always @(posedge clk) begin
         for (int p = 0; p < PORT_COUNT; p++) begin
