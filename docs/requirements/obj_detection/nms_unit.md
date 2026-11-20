@@ -32,7 +32,7 @@
 - When rst asserts, all configuration registers shall be cleared, and the settings shall be reloaded before the next tensor.
 
 ## Details
-- The NMS unit shall store up to 16 candidates, keeping the highest-scoring ones.
+- The NMS unit shall store up to 16 candidates, keeping the highest-scoring ones. 16 is the default maximum detections per frame of MathWorks' FPGA YOLO post-processing block; see [Design Rationale](rationale.md#suggested-values).
 - Candidates shall be sorted as they arrive, using an insertion-based top-K sorter: each new candidate is compared with every stored entry and inserted in descending score order, and the lowest-scoring entry is dropped when the list is full. See Selected Approach.
 - After cand_end, the NMS unit shall remove any box that overlaps a higher-scoring box of the same class by more than iou_thr.
 - iou_thr shall be sampled at cand_end and held until res_commit.
@@ -43,7 +43,7 @@
 - Configuration writes to addresses outside the NMS unit's range shall be ignored.
 - Results shall only be written when res_free is HI.
 - Results shall be written in descending score order, and unused entries shall be cleared.
-- The NMS unit shall finish within 300 clock cycles after cand_end, not counting time spent waiting for res_free.
+- The NMS unit shall finish within 300 clock cycles after cand_end, not counting time spent waiting for res_free. See Latency Budget.
 - res_commit shall pulse once after the last result is written.
 
 ## Selected Approach
@@ -57,16 +57,27 @@
 
 ## Implementation
 
-The NMS unit is built as five blocks.
+The NMS unit is built as four blocks.
 
 1. **Top-K sorter.** 16 entries, each holding a box, score and class with its own score comparator. A new candidate is compared with all entries in the same clock cycle. Entries with a lower score shift down by one, the candidate takes the freed position, and the last entry is dropped.
-2. **IoU unit.** Calculates the intersection and union areas of two boxes. To avoid a divider, it compares intersection × 256 with iou_thr × union.
+2. **IoU unit.** Decides whether two boxes overlap by more than iou_thr, with no divider. See IoU Unit below.
 3. **Suppression engine.** After cand_end, steps through the sorted list from the highest score down. Each box is compared with every kept box of the same class that scores higher, and is removed if the IoU unit reports an overlap above iou_thr.
-4. **Coordinate scaling.** Converts each kept box from model coordinates to screen coordinates, using the scale factors, padding and fit mode from configuration.
-5. **Result writer.** Writes the kept boxes to the overlay renderer in descending score order when res_free is HI, clears unused entries, and pulses res_commit.
+4. **Output stage.** Steps through the kept boxes in descending score order. For each one, it converts the box from model coordinates to screen coordinates, using the scale factors, padding and fit mode from configuration, and writes it to the overlay renderer when res_free is HI. It then clears unused entries and pulses res_commit. The scaling multiply uses the IoU unit's area multiplier, since the two never run at the same time.
 
-- With 16 entries, the suppression engine makes at most 120 box comparisons per tensor, which fits within the 300 clock cycle limit.
 - The blocks shall be built in this order, each with its own testbench, using the model compiler's reference outputs as test inputs.
+
+### IoU Unit
+
+The IoU unit takes two boxes as corners {x_min, y_min, x_max, y_max}, with x values 11 bits and y values 10 bits. It is pipelined in four stages and accepts one pair of boxes per clock cycle.
+
+1. **Overlap edges.** ix_min = max(x_min of both boxes), ix_max = min(x_max), and the same for y. Overlap width = ix_max − ix_min and height = iy_max − iy_min, each set to 0 if negative (the boxes do not overlap).
+2. **Overlap area.** I = width × height (21 bits).
+3. **Union.** U = area A + area B − I (22 bits). Each box's area is calculated once, when it is stored in the top-K sorter, using the same multiplier, so it is not recalculated for every pair.
+4. **Threshold compare.** iou_thr is an 8-bit fraction, so the threshold is iou_thr / 256. Instead of dividing I by U, the unit compares I × 256 (a shift by 8 bits) with iou_thr × U (30 bits). It outputs overlap = 1 when I × 256 > iou_thr × U.
+
+- The two multiplies use DSP slices: overlap area 11 × 10 bits, and iou_thr × union 8 × 22 bits.
+- The compare is exact: I / U > iou_thr / 256 is the same test as I × 256 > iou_thr × U, because U is never 0 for a valid box.
+- The suppression engine only sends pairs of the same class, so the IoU unit does not check classes.
 
 ## References
 
