@@ -37,10 +37,10 @@ tensor → Box Decoder → NMS Unit → Overlay Renderer → video out
 ## NMS Unit
 
 * There shall be 1 NMS unit.
-* The NMS unit must keep at most 16 of the highest-scoring boxes.
+* The NMS unit must hold up to 32 of the highest-scoring candidates before suppression, and pass at most 16 kept boxes to the overlay renderer.
 * The NMS unit must remove boxes that overlap a higher-scoring box of the same class by more than an IoU threshold.
 * The NMS unit must scale the kept boxes from model coordinates to screen coordinates.
-* The NMS unit must finish within 300 clock cycles after the last candidate.
+* The NMS unit must finish within 800 clock cycles after the last candidate.
 
 [NMS Unit Requirements](nms_unit.md)
 
@@ -59,7 +59,8 @@ tensor → Box Decoder → NMS Unit → Overlay Renderer → video out
 
 * There shall be 1 model compiler, run on a PC before the model is loaded.
 * The model compiler must read a trained model file and produce a configuration image that is loaded into the hardware at startup.
-* The model compiler must check that a model fits the hardware limits, and reject it with a reason if it does not.
+* The model compiler must convert the model's layers into a layer table, packed weights and a memory map for the accelerator.
+* The model compiler must check that a model uses only supported layers and fits the hardware limits, and reject it with a reason if it does not.
 * The model compiler must support anchor-based YOLO (v3, v4, v5, v7), anchor-free YOLO (YOLOX, YOLOv8 and similar) and classification models, by selecting the box decoder's decoding mode.
 * The model compiler must produce reference outputs for test images, for use in testbenches.
 

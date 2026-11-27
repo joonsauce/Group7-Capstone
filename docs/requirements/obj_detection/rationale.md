@@ -11,7 +11,7 @@ All calculations on this page use these sizes. They are placeholders until the m
 | Box | 42 bits | Two corners: x_min and x_max at 11 bits (up to 2047, covers 1280 wide), y_min and y_max at 10 bits (up to 1023, covers 720 tall) |
 | Score | 8 bits | Confidence from 0 to 1 in steps of 1/256 |
 | Class index | 7 bits | Up to 128 classes; 80 for COCO-trained models |
-| Candidates kept in NMS | 16 | See Suggested Values |
+| Candidates kept in NMS | 32 | See Number of NMS Candidates |
 | Detections drawn | 16 | See Suggested Values |
 | Model output | INT8 | 2 grids (10 × 10 and 20 × 20), 3 anchors per cell, 85 values per anchor |
 
@@ -21,12 +21,12 @@ Each box coordinate is at most 11 bits, so the box also fits a 16-bit-per-value 
 
 | Resource | Suggested limit | Calculated estimate | Biggest user |
 | --- | --- | --- | --- |
-| Flip-flops | 4,000 | 3,655 | Two stored result sets in the overlay renderer (1,856) |
-| LUTs | 6,000 | 3,562 | Per-pixel box tests in the overlay renderer (1,040) |
+| Flip-flops | 4,000 | 3,929 | Two stored result sets in the overlay renderer (1,856) |
+| LUTs | 6,000 | 4,005 | Per-pixel box tests in the overlay renderer (1,040) |
 | DSP slices | 10 | 6 | 4 in the box decoder, 2 in the NMS unit |
 | Block RAM | 6 BRAM18 | 4 | 2 in the box decoder, 2 in the overlay renderer |
 
-Flip-flops have the least margin, about 9%. If they run short, drawing 8 detections instead of 16 frees about 930.
+Flip-flops have the least margin, about 2% after raising the NMS candidate list from 16 to 32 (it was about 9%). This is inside the ±20% estimate error, so it must be checked at the first synthesis. If they run short, drawing 8 detections instead of 16 frees about 930, or the candidate list can go back to 16 (saving about 270).
 
 The budget is small because inference uses most of the FPGA. For example, a YOLOv2 accelerator on an XC7Z020 used 49% of the LUTs, 70% of the block RAM and 57% of the DSP slices [1], and in a low-power object detection contest, FPGA entries using 8- or 16-bit parameters used close to 90% of the DSP slices [2].
 
@@ -58,17 +58,17 @@ Each register costs one flip-flop per bit. Data stored in block RAM, LUTRAM or i
 | Box edge distances | 64 | 4 edges × 16 bits (distribution mode) |
 | State machine | 4 | |
 
-**NMS unit: 718**
+**NMS unit: 992**
 
 | Register | Bits | How it is counted |
 | --- | --- | --- |
-| Ranked candidate list | 224 | 16 entries × (valid 1 + slot 4 + score 8 + keep 1) |
-| Free-slot flags | 16 | 1 per slot |
-| Box and class storage | 0 | stored in LUTRAM (would be 1,120 in flip-flops) |
+| Ranked candidate list | 480 | 32 entries × (valid 1 + slot 5 + score 8 + keep 1) |
+| Free-slot flags | 32 | 1 per slot |
+| Box and class storage | 0 | stored in LUTRAM (would be 2,240 in flip-flops) |
 | Input candidate register | 57 | box 42 + score 8 + class 7 |
 | Area calculation | 42 | width 11 + height 10 + area 21 |
 | iou_thr sample | 8 | |
-| Pair counters | 8 | 2 × 4 bits |
+| Pair counters | 10 | 2 × 5 bits |
 | Overlap (IoU) pipeline | 185 | two boxes 84 + overlap widths 23 + overlap area 21 + union 22 + threshold product 30 + flags 5 |
 | Output stage | 120 | scaled corners 42 + confidence 8 + result entry 58 + index 4 + counter 5 + strobes 3 |
 | Configuration registers | 55 | 2 scale factors × 12 + padding 10 + screen size 21 |
@@ -121,19 +121,19 @@ LUT counts use these rules of thumb for 7-series 6-input LUTs:
 | Whole-frame box | 20 | classification mode |
 | Output control and state machine | 40 | |
 
-**NMS unit: 910**
+**NMS unit: 1,353**
 
 | Logic | LUTs | How it is counted |
 | --- | --- | --- |
-| Score compares when inserting a candidate | 128 | 16 entries × 8-bit compare |
-| Shifting the ranked list | 224 | 16 entries × 14 bits |
-| Free-slot finder | 8 | 16-bit priority encoder |
-| Box and class storage (LUTRAM) | 96 | 70 bits, 2 copies for 2 read ports |
+| Score compares when inserting a candidate | 256 | 32 entries × 8-bit compare |
+| Shifting the ranked list | 480 | 32 entries × 15 bits |
+| Free-slot finder | 16 | 32-bit priority encoder |
+| Box and class storage (LUTRAM) | 96 | 70 bits, 2 copies for 2 read ports (LUTRAM is 32 deep, so 32 entries cost the same as 16) |
 | Box widths for area | 21 | 11-bit and 10-bit subtractors |
-| Selecting the pair being compared | 43 | 16:1 multiplexers for slots, keep bits and class check |
+| Selecting the pair being compared | 86 | 32:1 multiplexers for slots, keep bits and class check |
 | Overlap corners (max and min) | 84 | 4 compares + 4 multiplexers, about 11 bits each |
 | Overlap widths, union and threshold compare | 96 | 22 + 44 + 30 |
-| Keep-bit clearing and loop counters | 36 | |
+| Keep-bit clearing and loop counters | 44 | |
 | Scaling to screen (offset, rounding, clamping) | 53 | the multiply itself is on a DSP slice |
 | Confidence to percentage and 2 digits | 45 | shift-and-add + binary-to-BCD |
 | Output scan and state machine | 56 | |
@@ -190,9 +190,29 @@ Supporting several decoding modes adds a softmax unit (accumulators, a divider a
 
 | Value | Suggestion | Reason |
 | --- | --- | --- |
-| Maximum detections per frame | 16 | Default in MathWorks' FPGA YOLO post-processing block [4] |
+| Candidates kept in NMS | 32 | See Number of NMS Candidates below |
+| Maximum detections drawn per frame | 16 | Set by the overlay renderer's flip-flop budget (its result tables are the largest flip-flop user). Also the default in MathWorks' FPGA YOLO post-processing block [4] |
 | Confidence threshold | 0.5 | Same block's default [4] |
 | IoU threshold | 0.5 | Same block's default [4] |
+
+### Number of NMS Candidates
+
+The candidate list holds boxes before suppression, so it must be big enough for the duplicates, not just for the objects. YOLO usually gives several overlapping boxes above the confidence threshold for each object, from neighbouring cells, anchors and grids. At about 3 boxes per object, a 16-entry list holds only about 5 objects, and a lower-scoring 6th object is dropped before suppression ever sees it. COCO images average 7.7 labelled objects [7], so busy scenes would lose real objects at 16.
+
+After suppression, only distinct objects remain, so 16 is still enough for the boxes that are drawn.
+
+| Candidates | Ranked list flip-flops | Module flip-flops (limit 4,000) | NMS LUTs | Worst-case NMS cycles (L = 4) |
+| --- | --- | --- | --- | --- |
+| 16 | 240 | 3,655 | 910 | 210 |
+| 32 | 512 | 3,929 | 1,353 | 666 |
+| 64 | 1,088 | about 4,510 (over) | about 2,360 | 2,346 |
+
+Ranked list flip-flops include the free-slot flags. Box and class storage stays in LUTRAM at every size.
+
+- **Fewer than 32:** busy scenes lose real objects before suppression, as above.
+- **More than 32:** 64 entries go over the flip-flop limit. The insertion sorter also sends each new candidate to every entry in one clock cycle, so the timing gets harder as the list grows (see the NMS unit's Selected Approach).
+- **Time is not the limit:** even 2,346 cycles is about 23 µs at 100 MHz, against a 33 ms frame at 30 fps.
+- **To confirm:** run the chosen model on sample frames in the model compiler and count the candidates above the confidence threshold per frame. If the 99th percentile is above 32, revisit this value.
 
 ## Clocks
 
@@ -222,3 +242,5 @@ Inference is slower than the display, so boxes trail moving objects by a few fra
 [5] S. A. Edwards, "Video," lecture slides, CSEE W4840, Columbia Univ., New York, NY, USA, Spring 2013. Accessed: Oct. 16, 2026. [Online]. Available: https://www.cs.columbia.edu/~sedwards/classes/2013/4840/video.pdf
 
 [6] BlackBerry QNX, "Setting timing parameters," in *OpenWF Configuration Developer's Guide*, Graphics and Screen 4.0, QNX OS 8.0. Accessed: Oct. 16, 2026. [Online]. Available: https://qnx.com/developers/docs/8.0/com.qnx.doc.screen.wfdcfg/topic/manual/cwfdcfg_timing.html
+
+[7] M. Danielczuk et al., "Segmenting unknown 3D objects from real depth images using Mask R-CNN trained on synthetic data," in *Proc. IEEE Int. Conf. Robot. Autom. (ICRA)*, Montreal, QC, Canada, May 2019. [Online]. Available: https://arxiv.org/abs/1809.05825
