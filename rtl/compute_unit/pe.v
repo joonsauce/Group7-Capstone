@@ -1,5 +1,5 @@
 
-module mac_pe #(
+module pe #(
     parameter DATA_W = 16,
     parameter ACC_W  = 64
 )(
