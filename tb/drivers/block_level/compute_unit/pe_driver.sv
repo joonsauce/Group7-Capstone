@@ -1,12 +1,9 @@
-class pe_driver #(
-    parameter integer DATA_W = 16,
-    parameter integer ACC_W  = 64
-);
-    logic signed [DATA_W-1:0] activation;
-    logic signed [DATA_W-1:0] weight;
-    logic signed [ACC_W-1:0]  addend;
-    logic                     weight_buf_en;
-    logic                     weight_shift_en;
+class pe_driver;
+    logic signed [15:0] activation;
+    logic signed [15:0] weight;
+    logic signed [63:0] addend;
+    logic               weight_buf_en;
+    logic               weight_shift_en;
 
     function new();
         this.activation      = '0;

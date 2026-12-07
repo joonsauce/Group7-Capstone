@@ -34,10 +34,7 @@ module tb_pe #(
     logic signed [ACC_W-1:0]      exp_result;
 
     integer err_count;
-    pe_driver #(
-        .DATA_W(DATA_W),
-        .ACC_W(ACC_W)
-    ) pe_drv;
+    pe_driver pe_drv;
 
     // File dump settings
 `ifdef WAVE_DUMP
