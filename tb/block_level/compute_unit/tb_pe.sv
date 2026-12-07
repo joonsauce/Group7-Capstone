@@ -142,7 +142,7 @@ module tb_pe #(
         // Disable buf_en and change idat_weight -> weight_buf must hold 5; shift 5 into weight_reg
         drive_cycle(16'sd4, 16'sd99, 64'sd10, 1'b0, 1'b1, "hold_wbuf_shift_5");
         // Now act=4, weight_reg=5, addend=10 -> result=30; check next cycle with new act
-        drive_cycle(-16'sd7, 16'sd12, 64'sd0, 1'b1, 1'b0, "mac_neg_act");
+        drive_cycle(-16'sd7, 16'sd12, 64'sd0, 1'b0, 1'b0, "mac_neg_act");
         // Verify simultaneous buf_en & shift_en: weight_reg latches old weight_buf (5), weight_buf gets -3
         drive_cycle(16'sd2, -16'sd3, -64'sd10, 1'b1, 1'b1, "simul_buf_shift");
         // Shift -3 into weight_reg and test negative * negative
