@@ -2,3 +2,5 @@
 *.vvp
 *.vcd
 *.log
+.agents
+.claude
