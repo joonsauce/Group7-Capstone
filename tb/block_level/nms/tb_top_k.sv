@@ -18,7 +18,7 @@ module tb_top_k #(
 
     logic clk = 1'b0;
     logic dut_rst = 1'b0;
-    logic dut_list_clear = 1'b0;
+    logic dut_sort_clr = 1'b0;
     logic dut_cand_req = 1'b0;
     logic [41:0] dut_cand_box = '0;
     logic [7:0] dut_cand_score = '0;
@@ -26,19 +26,23 @@ module tb_top_k #(
     logic dut_cand_end = 1'b0;
     wire dut_cand_ack;
     wire dut_list_ready;
-    wire [5:0] dut_list_count;
+    wire [5:0] dut_cand_cnt;
 
     logic [1:0] [4:0] dut_rd_rank = '0;
+    logic dut_kill_we = 1'b0;
+    logic [4:0] dut_kill_rank = '0;
     wire [1:0] dut_rd_valid;
     wire [1:0] [41:0] dut_rd_box;
-    wire [1:0] [7:0] dut_rd_score;
+    wire [7:0] dut_score_a;
     wire [1:0] [6:0] dut_rd_cls;
     wire [1:0] [20:0] dut_rd_area;
+    wire [1:0] dut_keep;
 
     logic [41:0] reference_box [0:ENTRY_COUNT-1];
     logic [7:0] reference_score [0:ENTRY_COUNT-1];
     logic [6:0] reference_cls [0:ENTRY_COUNT-1];
     logic [20:0] reference_area [0:ENTRY_COUNT-1];
+    logic reference_keep [0:ENTRY_COUNT-1];
     longint unsigned reference_ordinal [0:ENTRY_COUNT-1];
     int reference_row_at_rank [0:ENTRY_COUNT-1];
     longint unsigned next_ordinal;
@@ -90,8 +94,8 @@ module tb_top_k #(
         next_ordinal = 0;
     endfunction
 
-    function bit expected_ack(input bit rst, input bit list_clear, input bit cand_req);
-        expected_ack = cand_req && !rst && !list_clear && !reference_ready;
+    function bit expected_ack(input bit rst, input bit sort_clr, input bit cand_req);
+        expected_ack = cand_req && !rst && !sort_clr && !reference_ready;
     endfunction
 
     // Count the records ahead of each unordered reference row
@@ -113,12 +117,14 @@ module tb_top_k #(
 
     function void update_reference(
         input bit rst,
-        input bit list_clear,
+        input bit sort_clr,
         input bit cand_req,
         input bit [41:0] cand_box,
         input bit [7:0] cand_score,
         input bit [6:0] cand_cls,
-        input bit cand_end
+        input bit cand_end,
+        input bit kill_we,
+        input bit [4:0] kill_rank
     );
         int row;
         int x_min;
@@ -126,11 +132,16 @@ module tb_top_k #(
         int x_max;
         int y_max;
 
-        if (rst || list_clear) begin
+        if (rst || sort_clr) begin
             clear_reference();
         end
-        else if (!reference_ready) begin
-            if (expected_ack(rst, list_clear, cand_req)) begin
+        else if (reference_ready) begin
+            if (kill_we && kill_rank < reference_count) begin
+                reference_keep[reference_row_at_rank[kill_rank]] = 1'b0;
+            end
+        end
+        else begin
+            if (expected_ack(rst, sort_clr, cand_req)) begin
                 if (reference_count < ENTRY_COUNT) begin
                     row = reference_count;
                     reference_count = reference_count + 1;
@@ -160,6 +171,7 @@ module tb_top_k #(
                     reference_score[row] = cand_score;
                     reference_cls[row] = cand_cls;
                     reference_area[row] = (x_max - x_min) * (y_max - y_min);
+                    reference_keep[row] = 1'b1;
                     reference_ordinal[row] = next_ordinal;
                     rebuild_reference_ranks();
                 end
@@ -171,22 +183,22 @@ module tb_top_k #(
         end
     endfunction
 
-    // A lane returns {valid, box, score, cls, area}
+    // Both lanes return {valid, keep, box, cls, area}
     function void check_lane(
         input string phase,
         input longint unsigned row,
         input string sample,
         input int lane,
         input logic [4:0] rank,
-        input logic [78:0] actual_record
+        input logic [71:0] actual_record
     );
-        logic [78:0] expected_record;
+        logic [71:0] expected_record;
         int record_row;
 
         expected_record = '0;
         if (rank < reference_count) begin
             record_row = reference_row_at_rank[rank];
-            expected_record = {1'b1, reference_box[record_row], reference_score[record_row],
+            expected_record = {1'b1, reference_keep[record_row], reference_box[record_row],
                                reference_cls[record_row], reference_area[record_row]};
         end
 
@@ -199,27 +211,42 @@ module tb_top_k #(
     endfunction
 
     function void check_reads(input string phase, input longint unsigned row, input string sample);
-        check_lane(phase, row, sample, 0, dut_rd_rank[0],
-                   {dut_rd_valid[0], dut_rd_box[0], dut_rd_score[0], dut_rd_cls[0], dut_rd_area[0]});
+        logic [4:0] rank_a;
+        logic [7:0] expected_score;
+
+        rank_a = dut_rd_rank[0];
+        check_lane(phase, row, sample, 0, rank_a,
+                   {dut_rd_valid[0], dut_keep[0], dut_rd_box[0], dut_rd_cls[0], dut_rd_area[0]});
         check_lane(phase, row, sample, 1, dut_rd_rank[1],
-                   {dut_rd_valid[1], dut_rd_box[1], dut_rd_score[1], dut_rd_cls[1], dut_rd_area[1]});
+                   {dut_rd_valid[1], dut_keep[1], dut_rd_box[1], dut_rd_cls[1], dut_rd_area[1]});
+
+        expected_score = '0;
+        if (rank_a < reference_count) begin
+            expected_score = reference_score[reference_row_at_rank[rank_a]];
+        end
+        assert(dut_score_a === expected_score)
+        else begin
+            error_count = error_count + 1;
+            $error("%s row=%0d cycle=%0d %s lane=0 rank=%0d: expected score=%h, got %h",
+                   phase, row, cycle_count, sample, rank_a, expected_score, dut_score_a);
+        end
     endfunction
 
     function void check_outputs(input string phase, input longint unsigned row, input string sample);
         bit ack;
 
-        ack = expected_ack(dut_rst, dut_list_clear, dut_cand_req);
+        ack = expected_ack(dut_rst, dut_sort_clr, dut_cand_req);
         assert(dut_cand_ack === ack)
         else begin
             error_count = error_count + 1;
             $error("%s row=%0d cycle=%0d %s: expected cand_ack=%b, got %b",
                    phase, row, cycle_count, sample, ack, dut_cand_ack);
         end
-        assert(dut_list_count === reference_count[5:0])
+        assert(dut_cand_cnt === reference_count[5:0])
         else begin
             error_count = error_count + 1;
-            $error("%s row=%0d cycle=%0d %s: expected list_count=%0d, got %0d",
-                   phase, row, cycle_count, sample, reference_count, dut_list_count);
+            $error("%s row=%0d cycle=%0d %s: expected cand_cnt=%0d, got %0d",
+                   phase, row, cycle_count, sample, reference_count, dut_cand_cnt);
         end
         assert(dut_list_ready === reference_ready)
         else begin
@@ -231,36 +258,43 @@ module tb_top_k #(
         check_reads(phase, row, sample);
     endfunction
 
-    function int parse_decimal(
-        input string token,
-        input int limit,
-        input string field,
-        input string path,
-        input longint unsigned row
-    );
-        int value;
-        bit [7:0] digit;
+    task automatic apply_driver_inputs();
+        dut_rst = top_k_drv.rst;
+        dut_sort_clr = top_k_drv.sort_clr;
+        dut_cand_req = top_k_drv.cand_req;
+        dut_cand_box = top_k_drv.cand_box;
+        dut_cand_score = top_k_drv.cand_score;
+        dut_cand_cls = top_k_drv.cand_cls;
+        dut_cand_end = top_k_drv.cand_end;
+        dut_rd_rank[0] = top_k_drv.rd_rank_a;
+        dut_rd_rank[1] = top_k_drv.rd_rank_b;
+        dut_kill_we = top_k_drv.kill_we;
+        dut_kill_rank = top_k_drv.kill_rank;
+    endtask
 
-        value = 0;
-        for (int i = 0; i < token.len(); i++) begin
-            digit = token[i];
-            if (digit < "0" || digit > "9") begin
-                $fatal(1, "%s row %0d: %s must contain decimal digits, got '%s'", path, row, field, token);
-            end
-            value = value * 10 + (digit - "0");
-            if (value > limit) begin
-                $fatal(1, "%s row %0d: %s must be in 0..%0d, got '%s'", path, row, field, limit, token);
-            end
+    task automatic check_cycle(input string phase, input longint unsigned row);
+        cycle_count = cycle_count + 1;
+        #0.1;
+        check_outputs(phase, row, "before edge");
+        @(posedge clk);
+        update_reference(dut_rst, dut_sort_clr, dut_cand_req, dut_cand_box, dut_cand_score,
+                         dut_cand_cls, dut_cand_end, dut_kill_we, dut_kill_rank);
+        #0.1;
+        check_outputs(phase, row, "after edge");
+    endtask
+
+    task automatic sweep_reads(input string phase, input longint unsigned row);
+        for (int rank = 0; rank < ENTRY_COUNT; rank++) begin
+            top_k_drv.drive_rank_sweep(rank, ENTRY_COUNT);
+            apply_driver_inputs();
+            #0.1;
+            check_reads(phase, row, "rank sweep");
         end
-        parse_decimal = value;
-    endfunction
+    endtask
 
     // Scenario
     initial begin
         int seed;
-        int unsigned early_close_target;
-        longint unsigned clear_iteration;
-        string vector_path;
 
         if (ITERATION_COUNT <= 0) begin
             $fatal(1, "ITERATION_COUNT must be > 0");
@@ -271,134 +305,71 @@ module tb_top_k #(
         seed = $urandom(seed);
         $display("Top-K random seed %0d, iterations %0d", RANDOM_SEED, ITERATION_COUNT);
 
-        early_close_target = ENTRY_COUNT + $urandom_range(8, 4);
-        clear_iteration = 0;
+        top_k_drv.start_random(ENTRY_COUNT);
 
         // Assert asynchronous reset before the first rising edge
         #1;
-        dut_rst = 1'b1;
+        top_k_drv.drive_reset(1'b1);
+        apply_driver_inputs();
         clear_reference();
         #0.1;
         check_outputs("startup", 0, "reset asserted");
         #0.9;
-        dut_rst = 1'b0;
+        top_k_drv.drive_reset(1'b0);
+        apply_driver_inputs();
+
+        // Fill the list with ties, then present scores 101, 99, 101 and 100 at capacity
+        for (int candidate = 0; candidate < ENTRY_COUNT + 4; candidate++) begin
+            @(negedge clk);
+            top_k_drv.drive_cutoff_candidate(candidate, ENTRY_COUNT);
+            apply_driver_inputs();
+            check_cycle("directed fill and cutoff", candidate);
+            sweep_reads("directed fill and cutoff", candidate);
+        end
+
+        // End the tensor before suppression begins
+        @(negedge clk);
+        top_k_drv.drive_end();
+        apply_driver_inputs();
+        check_cycle("directed end", 0);
+
+        // Read the killed rank on both ports, then sweep the complete list
+        @(negedge clk);
+        top_k_drv.drive_kill(5'd7);
+        apply_driver_inputs();
+        check_cycle("directed kill", 0);
+        sweep_reads("directed kill", 0);
+
+        // Clear synchronously and begin a new tensor
+        @(negedge clk);
+        top_k_drv.drive_clear();
+        apply_driver_inputs();
+        check_cycle("directed clear", 0);
+        sweep_reads("directed clear", 0);
+
+        @(negedge clk);
+        top_k_drv.drive_next_tensor();
+        apply_driver_inputs();
+        check_cycle("directed next tensor", 0);
+
+        // Reset the populated list between rising edges with cand_req held high
+        #0.9;
+        top_k_drv.drive_reset(1'b1);
+        apply_driver_inputs();
+        clear_reference();
+        #0.1;
+        check_outputs("directed reset", 0, "reset asserted");
+        #0.9;
+        top_k_drv.drive_reset(1'b0);
+        apply_driver_inputs();
+        #0.1;
+        check_outputs("directed reset", 0, "reset released");
 
         for (longint unsigned iteration = 1; iteration <= ITERATION_COUNT; iteration++) begin
             @(negedge clk);
-            cycle_count = cycle_count + 1;
-            top_k_drv.drive_values();
-
-            dut_list_clear = iteration == clear_iteration;
-            dut_cand_req = top_k_drv.cand_req && !reference_ready && !dut_list_clear;
-            dut_cand_box = top_k_drv.cand_box;
-            dut_cand_score = top_k_drv.cand_score;
-            dut_cand_cls = top_k_drv.cand_cls;
-            dut_cand_end = iteration == ITERATION_COUNT;
-            dut_rd_rank = top_k_drv.rd_rank;
-
-            // Leave room for a frozen sample, a clear, and another collecting cycle
-            if (clear_iteration == 0 && next_ordinal >= early_close_target &&
-                iteration + 3 <= ITERATION_COUNT) begin
-                dut_cand_end = 1'b1;
-                clear_iteration = iteration + 2;
-            end
-
-            #0.1;
-            check_outputs("random", iteration, "before edge");
-            @(posedge clk);
-            update_reference(dut_rst, dut_list_clear, dut_cand_req, dut_cand_box,
-                             dut_cand_score, dut_cand_cls, dut_cand_end);
-            #0.1;
-            check_outputs("random", iteration, "after edge");
-        end
-
-        if ($value$plusargs("TOP_K_VECTORS=%s", vector_path)) begin
-            int vector_file;
-            int chars_read;
-            longint unsigned replay_row;
-            bit replay_eof;
-            int unsigned max_rank;
-            string vector_line;
-            string x_min_token;
-            string y_min_token;
-            string x_max_token;
-            string y_max_token;
-            string score_token;
-            string cls_token;
-            string extra_token;
-            bit [10:0] x_min;
-            bit [9:0] y_min;
-            bit [10:0] x_max;
-            bit [9:0] y_max;
-
-            vector_file = $fopen(vector_path, "r");
-            if (vector_file == 0) begin
-                $fatal(1, "Could not open Top-K vectors '%s'", vector_path);
-            end
-
-            replay_row = 0;
-            replay_eof = 1'b0;
-            while (!replay_eof) begin
-                @(negedge clk);
-                cycle_count = cycle_count + 1;
-
-                // Cycle zero clears the previous tensor before reading any rows
-                dut_list_clear = replay_row == 0;
-                dut_cand_req = 1'b0;
-                dut_cand_box = '0;
-                dut_cand_score = '0;
-                dut_cand_cls = '0;
-                max_rank = ENTRY_COUNT - 1;
-
-                if (!dut_list_clear) begin
-                    chars_read = $fgets(vector_line, vector_file);
-                    if (chars_read == 0) begin
-                        if (!$feof(vector_file)) begin
-                            $fatal(1, "%s row %0d: could not read candidate", vector_path, replay_row);
-                        end
-                        $fclose(vector_file);
-                        replay_eof = 1'b1;
-                        if (reference_count > 0) begin
-                            max_rank = reference_count - 1;
-                        end
-                    end
-                    else begin
-                        if ($sscanf(vector_line, "%s %s %s %s %s %s %s",
-                                    x_min_token, y_min_token, x_max_token, y_max_token,
-                                    score_token, cls_token, extra_token) != 6) begin
-                            $fatal(1, "%s row %0d: expected x_min y_min x_max y_max score cls",
-                                   vector_path, replay_row);
-                        end
-
-                        x_min = parse_decimal(x_min_token, 2047, "x_min", vector_path, replay_row);
-                        y_min = parse_decimal(y_min_token, 1023, "y_min", vector_path, replay_row);
-                        x_max = parse_decimal(x_max_token, 2047, "x_max", vector_path, replay_row);
-                        y_max = parse_decimal(y_max_token, 1023, "y_max", vector_path, replay_row);
-                        dut_cand_score = parse_decimal(score_token, 255, "score", vector_path, replay_row);
-                        dut_cand_cls = parse_decimal(cls_token, 127, "cls", vector_path, replay_row);
-                        if (x_min > x_max || y_min > y_max) begin
-                            $fatal(1, "%s row %0d: box corners must be ordered", vector_path, replay_row);
-                        end
-                        dut_cand_box = {x_min, y_min, x_max, y_max};
-                        dut_cand_req = 1'b1;
-                    end
-                end
-
-                dut_cand_end = replay_eof;
-                dut_rd_rank[0] = $urandom_range(max_rank, 0);
-                dut_rd_rank[1] = $urandom_range(max_rank, 0);
-
-                #0.1;
-                check_outputs(vector_path, replay_row, "before edge");
-                @(posedge clk);
-                update_reference(dut_rst, dut_list_clear, dut_cand_req, dut_cand_box,
-                                 dut_cand_score, dut_cand_cls, dut_cand_end);
-                #0.1;
-                check_outputs(vector_path, replay_row, "after edge");
-                replay_row = replay_row + 1;
-            end
-            // Exclude the clear and end-only cycles from the row count
-            $display("Top-K replayed %0d rows from %s", replay_row - 2, vector_path);
+            top_k_drv.drive_values(iteration, ITERATION_COUNT, reference_ready, next_ordinal);
+            apply_driver_inputs();
+            check_cycle("random", iteration);
         end
 
         assert(error_count === 0)
@@ -412,22 +383,30 @@ module tb_top_k #(
     top_k dut (
         .clk(clk),
         .rst(dut_rst),
-        .list_clear(dut_list_clear),
+        .sort_clr(dut_sort_clr),
         .cand_req(dut_cand_req),
         .cand_box(dut_cand_box),
         .cand_score(dut_cand_score),
         .cand_cls(dut_cand_cls),
         .cand_end(dut_cand_end),
-        .rd_rank(dut_rd_rank),
+        .rd_rank_a(dut_rd_rank[0]),
+        .rd_rank_b(dut_rd_rank[1]),
+        .kill_we(dut_kill_we),
+        .kill_rank(dut_kill_rank),
 
         .cand_ack(dut_cand_ack),
         .list_ready(dut_list_ready),
-        .list_count(dut_list_count),
+        .cand_cnt(dut_cand_cnt),
         .rd_valid(dut_rd_valid),
-        .rd_box(dut_rd_box),
-        .rd_score(dut_rd_score),
-        .rd_cls(dut_rd_cls),
-        .rd_area(dut_rd_area)
+        .box_a(dut_rd_box[0]),
+        .box_b(dut_rd_box[1]),
+        .area_a(dut_rd_area[0]),
+        .area_b(dut_rd_area[1]),
+        .cls_a(dut_rd_cls[0]),
+        .cls_b(dut_rd_cls[1]),
+        .score_a(dut_score_a),
+        .keep_a(dut_keep[0]),
+        .keep_b(dut_keep[1])
     );
 endmodule
 `default_nettype wire
