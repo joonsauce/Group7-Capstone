@@ -11,13 +11,13 @@ Start only when the user supplies or explicitly identifies a readable requiremen
 
 ## Extract and save
 
-Delegate extraction to a fresh Antigravity CLI session using Gemini 4 Neon (Extra High). Run the command from the workspace root using the authenticated `agy` CLI. Pass the prompt as a single argument with the topic, the source file path or original contents, and the extraction instructions below. Wait for a successful response before saving.
+Delegate extraction to a fresh Antigravity CLI session using Gemini 4 Hydrogen (High). Run both passes from the workspace root using the authenticated `agy` CLI. Pass each prompt as a single argument and ask the session to perform its assigned pass directly, using read-only access to the supplied files. Use the JSON `response` when `status` is `SUCCESS`.
 
 ```text
-agy --agent group7-requirement-extractor-worker --model gemini-4-hydrogen-high --output-format json --print <prompt>
+agy --model gemini-4-hydrogen-high --output-format json --print <prompt>
 ```
 
-Have the worker return both stages in this order.
+Give the extraction session the topic and the source file path or original contents. Have it return both stages in this order.
 
 1. **Verbatim excerpts.** Copy every relevant detail using the exact source wording. Select the smallest passages that preserve all relevant details and the context needed to interpret them. Put any source locations outside the quoted text.
 2. **Summary.** Summarize the completed excerpts. Preserve every relevant detail, including any requirement IDs, obligation levels, conditions, exceptions, dependencies, values, and units. Shorten wording only when each detail and distinction survives. Use only information from the source.
@@ -29,9 +29,9 @@ Save the excerpts followed by the summary in one Markdown file under `plans/` at
 After saving the file, launch a fresh Antigravity CLI session using Gemini 4 Neon (Extra High).
 
 ```text
-agy --agent group7-requirement-extractor-worker --model gemini-4-neon-xhigh --output-format json --print <prompt>
+agy --model gemini-4-neon-xhigh --output-format json --print <prompt>
 ```
 
 Give the reviewer the topic, the original source, the user's filename if provided, and the saved file path. Have it verify that the excerpts cover all and only the relevant details verbatim, the summary retains every detail using only source information, and the file uses the expected `.md` name under `plans/` with the excerpts before the summary.
 
-Resolve any findings and repeat the Gemini 4 Hydrogen (High) review on the revised file. Hand off the saved file after it passes review. If `agy` or either pinned model is unavailable, report the blocker.
+Resolve any findings and repeat the Gemini 4 Neon (Extra High) review on the revised file. Hand off the saved file after it passes review. If `agy` or either pinned model is unavailable, report the blocker.
