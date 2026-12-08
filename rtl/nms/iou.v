@@ -1,12 +1,14 @@
 module iou (
+    input pair_vld,
     input [41:0] box_a,
     input [41:0] box_b,
     input [20:0] area_a,
     input [20:0] area_b,
-    input [7:0] iou_thr,
+    input [7:0] iou_thr_s,
     input mul_external,
     input [10:0] mul_a,
     input [11:0] mul_b,
+    output ovl_vld,
     output overlap,
     output [22:0] mul_product
 );
@@ -33,7 +35,7 @@ module iou (
 
     wire [21:0] area_sum;
     wire [21:0] union_area;
-    wire [29:0] shifted_intersection;
+    wire [28:0] shifted_intersection;
     wire [29:0] threshold_product;
 
     assign a_x_min = box_a[41:31];
@@ -59,8 +61,10 @@ module iou (
 
     assign area_sum = {1'b0, area_a} + {1'b0, area_b};
     assign union_area = area_sum - {1'b0, intersection};
-    assign shifted_intersection = {1'b0, intersection, 8'd0};
-    assign threshold_product = iou_thr * union_area;
-    assign overlap = shifted_intersection > threshold_product;
+    assign shifted_intersection = {intersection, 8'b0};
+    assign threshold_product = iou_thr_s * union_area;
+
+    assign ovl_vld = pair_vld;
+    assign overlap = {1'b0, shifted_intersection} > threshold_product;
 
 endmodule
