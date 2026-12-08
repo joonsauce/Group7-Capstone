@@ -1,27 +1,25 @@
 # AGENTS.md
 
-## Environment Requirements
-- Must be a Unix environment. Windows: use WSL; Mac: use terminal
-- Compiler used is Icarus Verilog 13.0 with `-g2012` flag for SystemVerilog support
+## Environment
+- Use a Unix environment (WSL on Windows, terminal on Mac).
+- Use Icarus Verilog 13.0 with `-g2012` for SystemVerilog.
 
-## Folder Structure
+## Layout
 - All documentation lives in $REPO_ROOT/docs
-- All Verilog RTL lives in $REPO_ROOT/rtl
-- All SystemVerilog Testbench files live in $REPO_ROOT/tb
-- Testbench drivers are found in $REPO_ROOT/tb/drivers
+- Under `$REPO_ROOT`, keep all Verilog RTL in `rtl/`, all SystemVerilog testbenches in `tb/`, and testbench drivers in `tb/drivers/`.
 
 ## Testbench Architecture
-- Each testbench is run with two files - tb_<feature>.sv (testbench) and <feature>_driver.sv (driver). 
-- Inputs to the DUT must be driven by the driver. The testbench must not change input values of the DUT
-- When checking the outputs of the DUT, assertions are mandatory.
+- Each testbench uses two files, `tb_<feature>.sv` (testbench) and `<feature>_driver.sv` (driver).
+- Drive all DUT inputs exclusively from the driver.
+- Use assertions for every DUT output check.
 
 ## Code Style
-- Indents must be four spaces, not tab characters
-- Keep comments short and only when it is absolutely necessary
-- Avoid uses of functions, tasks, and macros whenever possible
-- Avoid performing arithmetics whenever possible and use logic gates instead
+- Use four spaces per indent.
+- Use short comments only when essential.
+- Avoid functions, tasks, and macros where possible.
+- Replace arithmetic with logic gates where possible.
 
-## Agent Behaviors
+## Agent Rules
 - No git commands
-- Do NOT attempt to compile or run the simulations
-- Follow reference file formatting EXACTLY unless explicitly stated otherwise, even if there is a "better" method
+- Never attempt to compile or run simulations.
+- Match reference file formatting exactly unless explicitly told otherwise, even if another format seems better.
