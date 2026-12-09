@@ -23,9 +23,9 @@ module pe #(
 
     // Internal registers
     reg signed [DATA_W-1:0] activation_reg;
+    reg signed [ACC_W-1:0]  addend_reg;
     reg signed [DATA_W-1:0] weight_buf;
     reg signed [DATA_W-1:0] weight_reg;
-    reg signed [ACC_W-1:0]  result_reg;
 
     // Multiplier output
     wire signed [(2*DATA_W)-1:0] product;
@@ -36,6 +36,14 @@ module pe #(
             activation_reg <= 0;
         else
             activation_reg <= idat_activation;
+    end
+
+    // Addend register
+    always @(posedge ick_sa_clk or posedge ictl_sa_rst) begin
+        if (ictl_sa_rst)
+            addend_reg <= 0;
+        else
+            addend_reg <= idat_addend;
     end
 
     // Weight buffer
@@ -61,15 +69,8 @@ module pe #(
     // Multiply
     assign product = activation_reg * weight_reg;
 
-    // Accumulate with sign extension and register result
-    always @(posedge ick_sa_clk or posedge ictl_sa_rst) begin
-        if (ictl_sa_rst)
-            result_reg <= 0;
-        else
-            result_reg <= idat_addend +
-                {{(ACC_W-2*DATA_W){product[2*DATA_W-1]}}, product};
-    end
-
-    assign odat_result = result_reg;
+    // Result
+    assign odat_result = addend_reg +
+        {{(ACC_W-2*DATA_W){product[2*DATA_W-1]}}, product};
 
 endmodule

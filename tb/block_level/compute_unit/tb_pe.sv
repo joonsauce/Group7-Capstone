@@ -28,6 +28,7 @@ module tb_pe #(
 
     // Golden reference state
     logic signed [DATA_W-1:0]     exp_act_reg;
+    logic signed [ACC_W-1:0]      exp_addend_reg;
     logic signed [DATA_W-1:0]     exp_weight_buf;
     logic signed [DATA_W-1:0]     exp_weight_reg;
     logic signed [(2*DATA_W)-1:0] exp_product;
@@ -54,25 +55,26 @@ module tb_pe #(
     initial clk = 1'b0;
     always #(CLK_PERIOD/2) clk = ~clk;
 
-    // Golden reference model (matches pe.v posedge-triggered FFs)
+    // Golden reference model (matches pe.v posedge-triggered FFs and combinational MAC)
     always @(posedge clk or posedge rst) begin
         if (rst) begin
             exp_act_reg    <= '0;
+            exp_addend_reg <= '0;
             exp_weight_buf <= '0;
             exp_weight_reg <= '0;
-            exp_result     <= '0;
         end else begin
-            exp_act_reg <= dut_idat_activation;
+            exp_act_reg    <= dut_idat_activation;
+            exp_addend_reg <= dut_idat_addend;
             if (dut_ictl_weight_buf_en)
                 exp_weight_buf <= dut_idat_weight;
             if (dut_ictl_weight_shift_en)
                 exp_weight_reg <= exp_weight_buf;
-            exp_result <= dut_idat_addend +
-                {{(ACC_W-2*DATA_W){exp_product[2*DATA_W-1]}}, exp_product};
         end
     end
 
     assign exp_product = exp_act_reg * exp_weight_reg;
+    assign exp_result  = exp_addend_reg +
+        {{(ACC_W-2*DATA_W){exp_product[2*DATA_W-1]}}, exp_product};
 
     task automatic check_outputs(input string tag);
         #1;
@@ -92,8 +94,8 @@ module tb_pe #(
 
         assert (dut_odat_result === exp_result)
         else begin
-            $error("[%s] odat_result mismatch: expected %0d, got %0d (act=%0d, w=%0d, addend=%0d)",
-                   tag, exp_result, dut_odat_result, exp_act_reg, exp_weight_reg, dut_idat_addend);
+            $error("[%s] odat_result mismatch: expected %0d, got %0d (act=%0d, w=%0d, addend_reg=%0d)",
+                   tag, exp_result, dut_odat_result, exp_act_reg, exp_weight_reg, exp_addend_reg);
             err_count = err_count + 1;
         end
     endtask
@@ -142,8 +144,8 @@ module tb_pe #(
         drive_cycle(16'sd3, 16'sd5, 64'sd100, 1'b1, 1'b0, "load_wbuf_5");
         // Disable buf_en and change idat_weight -> weight_buf must hold 5; shift 5 into weight_reg
         drive_cycle(16'sd4, 16'sd99, 64'sd10, 1'b0, 1'b1, "hold_wbuf_shift_5");
-        // Now act=4, weight_reg=5; drive addend=10 and check result=30 after this edge
-        drive_cycle(-16'sd7, 16'sd12, 64'sd10, 1'b0, 1'b0, "mac_neg_act");
+        // Now act=4, weight_reg=5, addend_reg=10 -> result=30 above; test negative act next
+        drive_cycle(-16'sd7, 16'sd12, 64'sd0, 1'b0, 1'b0, "mac_neg_act");
         // Verify simultaneous buf_en & shift_en: weight_reg latches old weight_buf (5), weight_buf gets -3
         drive_cycle(16'sd2, -16'sd3, -64'sd10, 1'b1, 1'b1, "simul_buf_shift");
         // Shift -3 into weight_reg and test negative * negative
