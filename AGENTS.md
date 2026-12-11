@@ -10,7 +10,9 @@
 
 ## Testbench Architecture
 - Each testbench uses two files, `tb_<feature>.sv` (testbench) and `<feature>_driver.sv` (driver).
-- Drive all DUT inputs exclusively from the driver.
+- The testbench 
+- Drive all DUT inputs exclusively from the driver, excluding clock and reset.
+- The testbench must be a module and the driver must be a class.
 - Use assertions for every DUT output check.
 
 ## Code Style
