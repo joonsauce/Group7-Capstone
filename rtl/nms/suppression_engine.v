@@ -1,21 +1,22 @@
 module suppression_engine (
-    input clk_sys,
+    input clk,
     input rst,
     input cand_end,
     input [7:0] iou_thr,
     input [5:0] cand_cnt,
-    output [4:0] rd_rank_a,
-    output [4:0] rd_rank_b,
     input [6:0] cls_a,
     input [6:0] cls_b,
     input keep_b,
-    output pair_vld,
-    output reg [7:0] iou_thr_s,
     input ovl_vld,
     input overlap,
+
+    output reg [7:0] iou_thr_s,
+    output reg sup_done,
+    output [4:0] rd_rank_a,
+    output [4:0] rd_rank_b,
+    output pair_vld,
     output kill_we,
-    output [4:0] kill_rank,
-    output reg sup_done
+    output [4:0] kill_rank
 );
 
     localparam [1:0] IDLE = 2'd0;
@@ -57,7 +58,7 @@ module suppression_engine (
     assign kill_we = ~rst & row_done & row_hit_next;
     assign kill_rank = rank_i;
 
-    always @(posedge clk_sys or posedge rst) begin
+    always @(posedge clk or posedge rst) begin
         if (rst) begin
             state <= IDLE;
             cand_end_prev <= 1'b0;
